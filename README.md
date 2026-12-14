@@ -95,7 +95,7 @@ curl "https://odootest.opik.net/api/v1/sales?from_date=2026-12-01&to_date=2026-1
    the local `.env`. Do not commit `.env`. Copy the password into the
    deployment host's `.env` separately because credentials are never stored in
    the repository.
-3. Keep `DB_SERVER` as `25.31.108.35\SOFTRESTAURANT` and `DB_NAME` as
+3. Keep `DB_SERVER` as `100.94.149.86\SOFTRESTAURANT` and `DB_NAME` as
    `softrestaurant12` unless the database address changes. The connection uses
    the named SQL Server instance's port discovery (no port is hard-coded).
 The SQL Server connection uses ODBC Driver 18 with encryption enabled and
