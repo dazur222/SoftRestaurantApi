@@ -1,7 +1,9 @@
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
 from unittest.mock import Mock
 
+from openpyxl import load_workbook
 from fastapi.testclient import TestClient
 import pytest
 
@@ -184,6 +186,230 @@ def test_ingredients_endpoint_lists_catalog_without_requiring_stock(monkeypatch)
     assert "acumuladoinsumos" not in calls[0][0]
     assert calls[0][1] == ("%coffee%", "%coffee%")
     assert calls[1][1] == ("%coffee%", "%coffee%", 4, 1)
+
+
+def test_physical_inventory_download_includes_only_warehouse_movements(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        if "FROM dbo.almacen" in sql:
+            return [{"idalmacen": "3", "nombre": "COCINA"}]
+        return [
+            {
+                "idinsumo": "00301",
+                "descripcion": "ACEITE",
+                "idgruposi": "003",
+                "group_name": "ABARROTES",
+                "unidad": "LTS",
+            },
+            {
+                "idinsumo": "00402",
+                "descripcion": "SAL",
+                "idgruposi": "004",
+                "group_name": "CARNES",
+                "unidad": "KGS",
+            },
+        ]
+
+    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/inventory/physical-count.xlsx",
+        params={"warehouse_id": "3", "inventory_date": "2026-12-09"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert calls[0][1] == ("3",)
+    assert "FROM dbo.movsinv m" in calls[1][0]
+    assert "FROM dbo.movtosalmacen m" in calls[1][0]
+    assert "FROM dbo.invfisico h" in calls[1][0]
+    assert "ISNULL(h.cancelado, 0) = 0" in calls[1][0]
+    assert "h.idalmacen1 = ? OR h.idalmacen2 = ?" in calls[1][0]
+    assert "li.last_inventory_date IS NULL" in calls[1][0]
+    assert "m.fecha > li.last_inventory_date" in calls[1][0]
+    assert "d.inventariable = 1" in calls[1][0]
+    assert (
+        "LEFT JOIN dbo.gruposi g ON g.idgruposi = i.idgruposi"
+        in calls[1][0]
+    )
+    assert (
+        "ORDER BY group_name, i.idgruposi, i.descripcion, i.idinsumo"
+        in calls[1][0]
+    )
+    assert "h.fecha < DATEADD(day, 1, ?)" in calls[1][0]
+    assert calls[1][0].count("m.fecha < DATEADD(day, 1, ?)") == 2
+    assert calls[1][1] == (
+        "3",
+        "3",
+        date(2026, 12, 9),
+        "3",
+        date(2026, 12, 9),
+        "3",
+        date(2026, 12, 9),
+    )
+
+    workbook = load_workbook(BytesIO(response.content), data_only=True)
+    sheet = workbook["Inventario físico"]
+    values = list(sheet.values)
+    assert values[0][0] == "INVENTARIO FÍSICO"
+    assert values[1][0] == "INVENTARIO AL 09/12/2026   ALMACÉN: 3 (COCINA)"
+    assert values[3][0] == "GRUPO: 003 ABARROTES"
+    assert values[4] == ("CLAVE", "DESCRIPCIÓN", "EXISTENCIA", "UNIDAD")
+    assert values[5] == ("00301", "ACEITE", None, "LTS")
+    assert values[6][0] == "GRUPO: 004 CARNES"
+    assert values[8] == ("00402", "SAL", None, "KGS")
+
+
+def test_development_physical_inventory_includes_system_balance(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        if "FROM dbo.almacen" in sql:
+            return [{"idalmacen": "3", "nombre": "COCINA"}]
+        return [
+            {
+                "idinsumo": "00301",
+                "descripcion": "ACEITE",
+                "idgruposi": "003",
+                "group_name": "ABARROTES",
+                "unidad": "LTS",
+                "system_stock": "12.5000",
+            }
+        ]
+
+    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/inventory/physical-count-dev.xlsx",
+        params={"warehouse_id": "3", "inventory_date": "2026-12-09"},
+    )
+
+    assert response.status_code == 200
+    assert calls[1][1] == (
+        "3",
+        "3",
+        date(2026, 12, 9),
+        "3",
+        date(2026, 12, 9),
+        "3",
+        date(2026, 12, 9),
+        "3",
+    )
+    assert "d.inventariable = 1" in calls[1][0]
+    assert "dbo.acumuladoinsumos a" in calls[1][0]
+    assert "a.idalmacen = ?" in calls[1][0]
+
+    sheet = load_workbook(BytesIO(response.content), data_only=True).active
+    values = list(sheet.values)
+    assert values[0][0] == "INVENTARIO FÍSICO - DEV"
+    assert values[4] == (
+        "CLAVE",
+        "DESCRIPCIÓN",
+        "EXISTENCIA",
+        "EXISTENCIA SISTEMA (DEV)",
+        "UNIDAD",
+    )
+    assert values[5] == ("00301", "ACEITE", None, 12.5, "LTS")
+
+
+def test_physical_inventory_download_rejects_unknown_warehouse(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(
+        main,
+        "_fetch_rows",
+        lambda sql, parameters=(): calls.append((sql, parameters)) or [],
+    )
+
+    response = client.get(
+        "/api/v1/inventory/physical-count.xlsx",
+        params={"warehouse_id": "missing"},
+    )
+
+    assert response.status_code == 404
+    assert calls == [
+        (
+            "SELECT idalmacen, nombre FROM dbo.almacen WHERE idalmacen = ?",
+            ("missing",),
+        )
+    ]
+
+
+def test_physical_inventory_page_is_available() -> None:
+    response = client.get("/inventory/physical-count")
+
+    assert response.status_code == 200
+    assert 'id="warehouse"' in response.text
+    assert '"physical-count.xlsx"' in response.text
+    assert '"physical-count-dev.xlsx"' in response.text
+    assert '"physical-count.pdf"' in response.text
+    assert '"physical-count-dev.pdf"' in response.text
+    assert "__TODAY__" not in response.text
+
+
+def test_physical_inventory_pdf_downloads_standard_and_dev_variants(
+    monkeypatch,
+) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        if "FROM dbo.almacen" in sql:
+            return [{"idalmacen": "3", "nombre": "COCINA"}]
+        item = {
+            "idinsumo": "00301",
+            "descripcion": "ACEITE",
+            "idgruposi": "003",
+            "group_name": "ABARROTES",
+            "unidad": "LTS",
+        }
+        if "dbo.acumuladoinsumos" in sql:
+            item["system_stock"] = "12.5000"
+        return [item]
+
+    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    for path, is_dev in (
+        ("/api/v1/inventory/physical-count.pdf", False),
+        ("/api/v1/inventory/physical-count-dev.pdf", True),
+    ):
+        response = client.get(
+            path,
+            params={"warehouse_id": "3", "inventory_date": "2026-12-09"},
+        )
+
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/pdf"
+        assert response.content.startswith(b"%PDF-")
+        assert (
+            "inventario_fisico_dev" in response.headers["content-disposition"]
+        ) is is_dev
+        query, parameters = calls[-1]
+        assert "d.inventariable = 1" in query
+        assert parameters == (
+            (
+                "3",
+                "3",
+                date(2026, 12, 9),
+                "3",
+                date(2026, 12, 9),
+                "3",
+                date(2026, 12, 9),
+                "3",
+            )
+            if is_dev
+            else (
+                "3",
+                "3",
+                date(2026, 12, 9),
+                "3",
+                date(2026, 12, 9),
+                "3",
+                date(2026, 12, 9),
+            )
+        )
+        assert ("dbo.acumuladoinsumos" in query) is is_dev
 
 
 def test_connection_string_quotes_values_and_enables_encryption(monkeypatch) -> None:

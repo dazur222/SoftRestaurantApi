@@ -1,5 +1,5 @@
 odootest.opik.net {
-    @api path /api /api/* /docs /docs/* /openapi.json /redoc /health
+    @api path /api /api/* /docs /docs/* /openapi.json /redoc /health /inventory/physical-count
     handle @api {
         reverse_proxy 127.0.0.1:8000
     }

@@ -26,6 +26,11 @@ Interactive OpenAPI documentation is available at `/docs`.
 | `GET /api/v1/inventory/stock-targets` | Public | Configured minimum, ideal, and maximum stock levels. |
 | `GET /api/v1/inventory/movements` | Public | Dated inventory movements with sale, purchase, and concept references. |
 | `GET /api/v1/inventory/warehouse-movements` | Public | Warehouse movements, including ingredient presentation information. |
+| `GET /inventory/physical-count` | Public | GUI to select a warehouse and download a physical inventory sheet. |
+| `GET /api/v1/inventory/physical-count.xlsx` | Public | Excel count sheet with ingredients moved since the selected warehouse's last inventory. |
+| `GET /api/v1/inventory/physical-count-dev.xlsx` | Public | Development Excel count sheet with post-inventory movement items and system balances. |
+| `GET /api/v1/inventory/physical-count.pdf` | Public | Printable PDF count sheet with post-inventory movement items. |
+| `GET /api/v1/inventory/physical-count-dev.pdf` | Public | Printable development PDF with post-inventory movement items and system balances. |
 | `GET /api/v1/suppliers` | Public | Supplier identifiers and names; excludes contact and banking fields. |
 | `GET /api/v1/purchases` | Public | Paginated applied purchase headers. |
 | `GET /api/v1/purchases/{purchase_id}` | Public | One applied purchase with ingredient/warehouse lines. |
@@ -43,6 +48,16 @@ Interactive OpenAPI documentation is available at `/docs`.
   `kiosk`.
 * Inventory endpoints accept `warehouse_id` and/or `item_id`; both movement
   endpoints also accept `from_date` and `to_date`.
+* The physical inventory page lets you select a warehouse and inventory date.
+  Its Excel download groups ingredients alphabetically by group name, shows
+  each group ID and name, and includes an empty `EXISTENCIA` column for manual
+  counting. Ingredients appear only when marked as inventariable and have a
+  movement in `movsinv` or `movtosalmacen` after the latest non-cancelled
+  physical inventory on or before the selected date, and on or before that
+  date. If no earlier physical inventory exists, all movements through the
+  selected date are included. The separate DEV download also shows the current
+  warehouse balance from `acumuladoinsumos.existencia`. Both standard and DEV
+  formats can also be downloaded as PDF.
 * The ingredient catalog accepts `search` to match ingredient IDs or
   descriptions; it uses the standard `limit` and `offset` pagination.
 * Purchase and order lists accept `from_date`, `to_date`, `supplier_id`, and
