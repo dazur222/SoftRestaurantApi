@@ -1,1 +1,165 @@
 # SoftRestaurantApi
+
+Read-only HTTP API for the SoftRestaurant SQL Server database. The endpoints
+below were selected after inspecting the live schema and confirming the
+relationships between populated sales, catalog, inventory, and purchasing
+tables. All endpoints are public and read-only. The API never accepts or
+executes caller-supplied SQL and does not expose arbitrary table browsing.
+
+## Endpoints
+
+Interactive OpenAPI documentation is available at `/docs`.
+
+| Method and path | Access | Description |
+| --- | --- | --- |
+| `GET /health` | Public | Liveness check. Does not connect to SQL Server. |
+| `GET /api/v1/status` | Public | Runs `SELECT 1` to verify database connectivity. |
+| `GET /api/v1/sales` | Public | Paginated check headers; filter by date range, paid status, and cancellation status. |
+| `GET /api/v1/sales/summary` | Public | Daily total, active, paid, and cancelled check counts and non-cancelled totals. |
+| `GET /api/v1/sales/{folio}` | Public | One check with product lines and payment-method amounts. |
+| `GET /api/v1/catalog/groups` | Public | Product groups and product counts. |
+| `GET /api/v1/catalog/products` | Public | Search products by text, group, and sales channel. |
+| `GET /api/v1/reference/payment-methods` | Public | Visible payment-method names and safe behavior flags. |
+| `GET /api/v1/inventory/warehouses` | Public | Warehouse identifiers, names, and types. |
+| `GET /api/v1/inventory/ingredients` | Public | All ingredient catalog entries, including items without stock. |
+| `GET /api/v1/inventory/stock` | Public | Current ingredient balances by warehouse and ingredient. |
+| `GET /api/v1/inventory/stock-targets` | Public | Configured minimum, ideal, and maximum stock levels. |
+| `GET /api/v1/inventory/movements` | Public | Dated inventory movements with sale, purchase, and concept references. |
+| `GET /api/v1/inventory/warehouse-movements` | Public | Warehouse movements, including ingredient presentation information. |
+| `GET /api/v1/suppliers` | Public | Supplier identifiers and names; excludes contact and banking fields. |
+| `GET /api/v1/purchases` | Public | Paginated applied purchase headers. |
+| `GET /api/v1/purchases/{purchase_id}` | Public | One applied purchase with ingredient/warehouse lines. |
+| `GET /api/v1/purchases/orders` | Public | Paginated purchase-order headers. |
+| `GET /api/v1/purchases/orders/{order_id}` | Public | One purchase order with ingredient/warehouse lines. |
+
+### Request parameters and responses
+
+* Sales accept optional `from_date` and `to_date` (`YYYY-MM-DD`, inclusive),
+  `paid`, and `cancelled`; they default to all statuses and dates.
+* The daily sales summary accepts the same date range and a `limit` from 1 to
+  366 (default 90).
+* Product search accepts `search`, `group_id`, and `available_for`. Valid
+  channel values: `quick`, `delivery`, `dine_in`, `cedis`, `online_menu`,
+  `kiosk`.
+* Inventory endpoints accept `warehouse_id` and/or `item_id`; both movement
+  endpoints also accept `from_date` and `to_date`.
+* The ingredient catalog accepts `search` to match ingredient IDs or
+  descriptions; it uses the standard `limit` and `offset` pagination.
+* Purchase and order lists accept `from_date`, `to_date`, `supplier_id`, and
+  `cancelled`.
+* Supplier search accepts `search`.
+* Paginated endpoints accept `limit` (default 100, maximum 500) and `offset`
+  (default 0). List responses contain `items`, `total`, `limit`, `offset`, and
+  `has_more`.
+* Monetary and other SQL decimal values are serialized as strings to preserve
+  their exact precision. Datetimes use ISO 8601 strings.
+
+Database endpoints return `503` if the database is not configured or cannot be
+reached. A missing sale, purchase, or purchase order returns `404`. Invalid
+date ranges and pagination values return `422`.
+
+**Public access warning:** anyone who can reach the Caddy hostname can query
+these endpoints without credentials. Use only on a network/hostname where
+public read access is intended. Restrict inbound traffic at the firewall or
+network edge if the data should only be available to selected clients.
+
+### Database coverage
+
+The API uses `cheques`, `cheqdet`, and `chequespagos` for sales; `productos`
+and `grupos` for the catalog; `acumuladoinsumos`, `stockinsumos`, and the two
+inventory-movement tables for stock; and `compras`/`comprasmovtos` plus
+`ordenescompra`/`ordenescompramov` for purchasing. The check header/detail and
+payment relationships were validated against the database, as were purchase
+header/detail joins.
+
+At schema inspection time, customers, reservations, and invoices had no
+records, and the product price-list tables had no records, so there are no
+endpoints for those currently empty areas. Some stock-target presentation IDs
+do not resolve to a presentation row; those IDs are returned without a
+presentation label. The `meseros` and `empresas` tables
+contain credential-like columns; the API does not expose those tables or their
+credentials. Reinspect the schema and data before adding additional endpoint
+families.
+
+Example request:
+
+```sh
+curl "https://odootest.opik.net/api/v1/sales?from_date=2026-12-01&to_date=2026-12-13&paid=true&limit=25"
+```
+
+## Configuration
+
+1. Copy `.env.example` to `.env`.
+2. `DB_USER` defaults to the supplied read-only account name in
+   `.env.example`; set `DB_PASSWORD` to the provided SQL Server password in
+   the local `.env`. Do not commit `.env`. Copy the password into the
+   deployment host's `.env` separately because credentials are never stored in
+   the repository.
+3. Keep `DB_SERVER` as `25.31.108.35\SOFTRESTAURANT` and `DB_NAME` as
+   `softrestaurant12` unless the database address changes. The connection uses
+   the named SQL Server instance's port discovery (no port is hard-coded).
+The SQL Server connection uses ODBC Driver 18 with encryption enabled and
+`TrustServerCertificate=yes` to accommodate a SQL Server without a publicly
+trusted certificate. This encrypts the connection but does not validate the
+server certificate. Prefer installing a trusted SQL Server certificate and
+changing the connection option to `TrustServerCertificate=no` where possible.
+
+## Run on Ubuntu for development
+
+Install Microsoft ODBC Driver 18 and the unixODBC development/runtime
+dependencies for your Ubuntu version, then:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env
+# Edit .env with database credentials.
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+The API host must be able to reach the SQL Server instance at the configured
+address. The named instance must have TCP/IP and remote connections enabled.
+If SQL Server Browser is used for named-instance port discovery, the host must
+also be able to reach UDP 1434 and the instance's selected TCP port.
+
+## Deploy on Windows 11 behind Caddy
+
+Install Python 3.10 or newer and Microsoft ODBC Driver 18 for SQL Server on
+the Windows host. From PowerShell in this project directory:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+# Edit .env and configure database credentials.
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Keep the API process running (for example, with a service manager or a
+supervised scheduled task). Binding to `127.0.0.1` keeps port 8000 local; only
+Caddy should be exposed to the internet. Configure the Windows host to reach
+the SQL Server address, and permit inbound ports 80 and 443 to Caddy. If
+SQL Server Browser resolves the named instance, allow the required UDP 1434
+and SQL Server instance TCP traffic between the API host and database.
+
+Use the repository's [Caddyfile](./Caddyfile) as the site configuration (or
+copy its site block into the active Caddy config). Its explicit `/api` matcher
+is handled before the catch-all: API endpoints, docs, and health checks go to
+FastAPI on port 8000, while all other paths go to Odoo on port 8069. Caddy
+preserves the request path; it does not strip or redirect the API route.
+
+Configure Dynu (or the DNS provider for `odootest.opik.net`) to keep the
+hostname pointed at the Windows host's public IP. Caddy needs the hostname to
+resolve to that host and inbound HTTP/HTTPS connectivity for automatic TLS.
+If Dynu manages a different hostname, configure the appropriate DNS record so
+`odootest.opik.net` resolves to the same endpoint.
+
+After startup, verify:
+
+```text
+https://odootest.opik.net/health
+https://odootest.opik.net/docs
+https://odootest.opik.net/api/v1/status
+```
