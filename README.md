@@ -22,6 +22,7 @@ Interactive OpenAPI documentation is available at `/docs`.
 | `GET /api/v1/reference/payment-methods` | Public | Visible payment-method names and safe behavior flags. |
 | `GET /api/v1/inventory/warehouses` | Public | Warehouse identifiers, names, and types. |
 | `GET /api/v1/inventory/ingredients` | Public | All ingredient catalog entries, including items without stock. |
+| `GET /api/v1/inventory/presentations` | Public | Ingredient presentations, including linked ingredient name, unit, and yield. |
 | `GET /api/v1/inventory/stock` | Public | Current ingredient balances by warehouse and ingredient. |
 | `GET /api/v1/inventory/stock-targets` | Public | Configured minimum, ideal, and maximum stock levels. |
 | `GET /api/v1/inventory/movements` | Public | Dated inventory movements with sale, purchase, and concept references. |
@@ -60,6 +61,9 @@ Interactive OpenAPI documentation is available at `/docs`.
   formats can also be downloaded as PDF.
 * The ingredient catalog accepts `search` to match ingredient IDs or
   descriptions; it uses the standard `limit` and `offset` pagination.
+* Ingredient presentations accept `search` to match presentation IDs or names
+  and `item_id` to filter by ingredient; use `limit` and `offset` for the full
+  paginated list.
 * Purchase and order lists accept `from_date`, `to_date`, `supplier_id`, and
   `cancelled`.
 * Supplier search accepts `search`.

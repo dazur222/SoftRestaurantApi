@@ -188,6 +188,40 @@ def test_ingredients_endpoint_lists_catalog_without_requiring_stock(monkeypatch)
     assert calls[1][1] == ("%coffee%", "%coffee%", 4, 1)
 
 
+def test_presentations_endpoint_returns_ingredient_and_unit_fields(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        if "COUNT_BIG" in sql:
+            return [{"total": 622}]
+        return [
+            {
+                "idinsumospresentaciones": "P01",
+                "descripcion": "Coffee bag",
+                "idinsumo": "I01",
+                "ingredient_description": "Coffee",
+                "unidad": "KG",
+                "rendimiento": "1.0000",
+            }
+        ]
+
+    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/inventory/presentations",
+        params={"item_id": "I01", "search": "bag", "limit": 1},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 622
+    assert response.json()["items"][0]["idinsumospresentaciones"] == "P01"
+    assert response.json()["items"][0]["ingredient_description"] == "Coffee"
+    assert "dbo.insumospresentaciones" in calls[0][0]
+    assert "LEFT JOIN dbo.insumos" in calls[1][0]
+    assert calls[0][1] == ("%bag%", "%bag%", "I01")
+    assert calls[1][1] == ("%bag%", "%bag%", "I01", 0, 1)
+
+
 def test_physical_inventory_download_includes_only_warehouse_movements(monkeypatch) -> None:
     calls = []
 

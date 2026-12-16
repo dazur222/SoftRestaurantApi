@@ -971,6 +971,48 @@ def list_ingredients(
 
 
 @app.get(
+    "/api/v1/inventory/presentations",
+    tags=["inventory"],
+    summary="List ingredient presentations",
+)
+def list_ingredient_presentations(
+    search: str | None = Query(default=None, min_length=1, max_length=100),
+    item_id: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    """List ingredient presentations with their ingredient names and units."""
+    clauses: list[str] = []
+    parameters: list[Any] = []
+    if search is not None:
+        clauses.append("(p.idinsumospresentaciones LIKE ? OR p.descripcion LIKE ?)")
+        pattern = f"%{search}%"
+        parameters.extend((pattern, pattern))
+    if item_id is not None:
+        clauses.append("p.idinsumo = ?")
+        parameters.append(item_id)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    count_rows = _fetch_rows(
+        f"SELECT COUNT_BIG(*) AS total FROM dbo.insumospresentaciones p{where}",
+        tuple(parameters),
+    )
+    items = _fetch_rows(
+        f"""
+        SELECT p.idinsumospresentaciones, p.descripcion,
+               p.idinsumo, i.descripcion AS ingredient_description,
+               p.idgruposi, p.rendimiento, p.unidad
+        FROM dbo.insumospresentaciones p
+        LEFT JOIN dbo.insumos i ON i.idinsumo = p.idinsumo
+        {where}
+        ORDER BY p.descripcion, p.idinsumospresentaciones
+        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        """,
+        (*parameters, offset, limit),
+    )
+    return _page_result(items, int(count_rows[0]["total"]), limit, offset)
+
+
+@app.get(
     "/api/v1/inventory/stock",
     tags=["inventory"],
     summary="Get current ingredient stock",
