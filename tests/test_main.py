@@ -188,6 +188,32 @@ def test_ingredients_endpoint_lists_catalog_without_requiring_stock(monkeypatch)
     assert calls[1][1] == ("%coffee%", "%coffee%", 4, 1)
 
 
+def test_ingredient_groups_endpoint_lists_all_groups(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return [
+            {"idgruposi": "003", "descripcion": "ABARROTES"},
+            {"idgruposi": "004", "descripcion": "CARNES"},
+        ]
+
+    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    response = client.get("/api/v1/inventory/groups")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {"idgruposi": "003", "descripcion": "ABARROTES"},
+            {"idgruposi": "004", "descripcion": "CARNES"},
+        ],
+        "count": 2,
+    }
+    assert "FROM dbo.gruposi" in calls[0][0]
+    assert "ORDER BY descripcion, idgruposi" in calls[0][0]
+    assert calls[0][1] == ()
+
+
 def test_presentations_endpoint_returns_ingredient_and_unit_fields(monkeypatch) -> None:
     calls = []
 

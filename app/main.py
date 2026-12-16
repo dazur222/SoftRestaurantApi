@@ -948,6 +948,23 @@ def _physical_inventory_pdf_response(
 
 
 @app.get(
+    "/api/v1/inventory/groups",
+    tags=["inventory"],
+    summary="List ingredient groups",
+)
+def list_ingredient_groups() -> dict[str, Any]:
+    """Return all ingredient-group identifiers and descriptions."""
+    items = _fetch_rows(
+        """
+        SELECT idgruposi, descripcion
+        FROM dbo.gruposi
+        ORDER BY descripcion, idgruposi
+        """
+    )
+    return {"items": items, "count": len(items)}
+
+
+@app.get(
     "/api/v1/inventory/ingredients",
     tags=["inventory"],
     summary="List all ingredients",

@@ -28,6 +28,7 @@ Interactive OpenAPI documentation is available at `/docs`.
 | `GET /api/v1/catalog/products` | Public | Search products by text, group, and sales channel. |
 | `GET /api/v1/reference/payment-methods` | Public | Visible payment-method names and safe behavior flags. |
 | `GET /api/v1/inventory/warehouses` | Public | Warehouse identifiers, names, and types. |
+| `GET /api/v1/inventory/groups` | Public | All ingredient-group identifiers and descriptions. |
 | `GET /api/v1/inventory/ingredients` | Public | All ingredient catalog entries, including items without stock. |
 | `GET /api/v1/inventory/presentations` | Public | Ingredient presentations, including linked ingredient name, unit, and yield. |
 | `GET /api/v1/inventory/stock` | Public | Current ingredient balances by warehouse and ingredient. |
