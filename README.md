@@ -1,10 +1,15 @@
 # SoftRestaurantApi
 
-Read-only HTTP API for the SoftRestaurant SQL Server database. The endpoints
-below were selected after inspecting the live schema and confirming the
-relationships between populated sales, catalog, inventory, and purchasing
-tables. All endpoints are public and read-only. The API never accepts or
-executes caller-supplied SQL and does not expose arbitrary table browsing.
+Read-only HTTP API and browser dashboard for the SoftRestaurant SQL Server
+database. The endpoints below were selected after inspecting the live schema
+and confirming the relationships between populated sales, catalog, inventory,
+and purchasing tables. All endpoints are public and read-only. The API never
+accepts or executes caller-supplied SQL and does not expose arbitrary table
+browsing.
+
+Open `/dashboard` for a responsive GUI with sales charts and ticket details,
+inventory balances and movements, purchasing records, product search, CSV
+exports, and downloadable physical-count sheets in Excel or PDF.
 
 ## Endpoints
 
@@ -12,6 +17,8 @@ Interactive OpenAPI documentation is available at `/docs`.
 
 | Method and path | Access | Description |
 | --- | --- | --- |
+| `GET /dashboard` | Public | Browser dashboard for sales, inventory, purchasing, catalog, and report downloads. |
+| `GET /static/{path}` | Public | Dashboard stylesheet and JavaScript assets. |
 | `GET /health` | Public | Liveness check. Does not connect to SQL Server. |
 | `GET /api/v1/status` | Public | Runs `SELECT 1` to verify database connectivity. |
 | `GET /api/v1/sales` | Public | Paginated check headers; filter by date range, paid status, and cancellation status. |
@@ -164,10 +171,11 @@ SQL Server Browser resolves the named instance, allow the required UDP 1434
 and SQL Server instance TCP traffic between the API host and database.
 
 Use the repository's [Caddyfile](./Caddyfile) as the site configuration (or
-copy its site block into the active Caddy config). Its explicit `/api` matcher
-is handled before the catch-all: API endpoints, docs, and health checks go to
-FastAPI on port 8000, while all other paths go to Odoo on port 8069. Caddy
-preserves the request path; it does not strip or redirect the API route.
+copy its site block into the active Caddy config). Its dashboard and `/api`
+matchers are handled before the catch-all: the dashboard, its static assets,
+API endpoints, docs, and health checks go to FastAPI on port 8000, while all
+other paths go to Odoo on port 8069. Caddy preserves the request path; it does
+not strip or redirect the API route.
 
 Configure Dynu (or the DNS provider for `odootest.opik.net`) to keep the
 hostname pointed at the Windows host's public IP. Caddy needs the hostname to

@@ -6,6 +6,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from io import BytesIO
 from itertools import groupby
+from pathlib import Path
 from typing import Any, Iterator, Literal
 from uuid import UUID
 from xml.sax.saxutils import escape
@@ -15,7 +16,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 import pyodbc
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, status
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -33,6 +35,11 @@ app = FastAPI(
         "SoftRestaurant. Endpoints are publicly accessible."
     ),
     version="1.0.0",
+)
+app.mount(
+    "/static",
+    StaticFiles(directory=Path(__file__).parent / "static"),
+    name="static",
 )
 
 PHYSICAL_INVENTORY_PAGE = """<!doctype html>
@@ -228,6 +235,12 @@ def _page_result(
 def health() -> dict[str, str]:
     """Return liveness without exposing database or configuration details."""
     return {"status": "ok"}
+
+
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+def dashboard_page() -> FileResponse:
+    """Serve the browser dashboard for sales, inventory, and reports."""
+    return FileResponse(Path(__file__).parent / "static" / "dashboard.html")
 
 
 @app.get(

@@ -383,6 +383,21 @@ def test_physical_inventory_page_is_available() -> None:
     assert "__TODAY__" not in response.text
 
 
+def test_dashboard_and_static_assets_are_available() -> None:
+    dashboard = client.get("/dashboard")
+    stylesheet = client.get("/static/dashboard.css")
+    script = client.get("/static/dashboard.js")
+
+    assert dashboard.status_code == 200
+    assert dashboard.headers["content-type"].startswith("text/html")
+    assert "Resumen" in dashboard.text
+    assert 'id="sales-chart"' in dashboard.text
+    assert stylesheet.status_code == 200
+    assert "stats-grid" in stylesheet.text
+    assert script.status_code == 200
+    assert "/api/v1/sales/summary" in script.text
+
+
 def test_physical_inventory_pdf_downloads_standard_and_dev_variants(
     monkeypatch,
 ) -> None:
