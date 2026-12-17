@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from fastapi.testclient import TestClient
 import pytest
 
-from app import main
+from app import database as db, main
 
 
 client = TestClient(main.app)
@@ -20,7 +20,9 @@ def test_health_is_public() -> None:
 
 
 def test_data_routes_are_public(monkeypatch) -> None:
-    monkeypatch.setattr(main, "_fetch_rows", lambda sql, parameters=(): [{"total": 0}])
+    monkeypatch.setattr(
+        db, "_fetch_rows", lambda sql, parameters=(): [{"total": 0}]
+    )
 
     response = client.get("/api/v1/sales")
 
@@ -35,6 +37,56 @@ def test_data_routes_are_public(monkeypatch) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/sales/summary",
+        "/api/v1/catalog/groups",
+        "/api/v1/reference/payment-methods",
+        "/api/v1/inventory/warehouses",
+        "/api/v1/inventory/stock",
+        "/api/v1/inventory/stock-targets",
+        "/api/v1/inventory/movements",
+        "/api/v1/inventory/warehouse-movements",
+        "/api/v1/suppliers",
+        "/api/v1/purchases",
+        "/api/v1/purchases/orders",
+    ],
+)
+def test_repository_backed_list_routes_return_empty_results(path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        db,
+        "_fetch_rows",
+        lambda sql, parameters=(): (
+            [{"total": 0}] if "COUNT_BIG(*) AS total" in sql else []
+        ),
+    )
+
+    response = client.get(path)
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/v1/purchases/1", "/api/v1/purchases/orders/1"],
+)
+def test_missing_purchase_records_return_404(path, monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append(sql)
+        return []
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+
+    response = client.get(path)
+
+    assert response.status_code == 404
+    assert len(calls) == 1
+
+
 def test_sales_list_applies_date_and_status_filters(monkeypatch) -> None:
     calls = []
 
@@ -44,7 +96,7 @@ def test_sales_list_applies_date_and_status_filters(monkeypatch) -> None:
             return [{"total": 12}]
         return [{"folio": 5001, "total": "32.50"}]
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get(
         "/api/v1/sales",
         params={
@@ -76,7 +128,7 @@ def test_sales_list_applies_date_and_status_filters(monkeypatch) -> None:
 
 def test_invalid_date_range_is_rejected_before_database_access(monkeypatch) -> None:
     database = Mock(side_effect=AssertionError("database must not be accessed"))
-    monkeypatch.setattr(main, "database_connection", database)
+    monkeypatch.setattr(db, "database_connection", database)
 
     response = client.get(
         "/api/v1/sales",
@@ -100,7 +152,7 @@ def test_sale_detail_returns_header_items_and_payments(monkeypatch) -> None:
             return [{"payment_method": "Cash", "importe": "50.00"}]
         raise AssertionError(f"Unexpected query: {sql}")
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get("/api/v1/sales/123")
 
     assert response.status_code == 200
@@ -119,7 +171,7 @@ def test_missing_sale_returns_404_without_loading_children(monkeypatch) -> None:
         calls.append(sql)
         return []
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get("/api/v1/sales/999999")
 
     assert response.status_code == 404
@@ -133,7 +185,7 @@ def test_product_filter_uses_fixed_channel_column(monkeypatch) -> None:
         calls.append((sql, parameters))
         return [{"total": 0}] if "COUNT_BIG" in sql else []
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get(
         "/api/v1/catalog/products",
         params={"available_for": "delivery", "group_id": "G1"},
@@ -161,7 +213,7 @@ def test_ingredients_endpoint_lists_catalog_without_requiring_stock(monkeypatch)
             }
         ]
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get(
         "/api/v1/inventory/ingredients",
         params={"search": "coffee", "limit": 1, "offset": 4},
@@ -198,7 +250,7 @@ def test_ingredient_groups_endpoint_lists_all_groups(monkeypatch) -> None:
             {"idgruposi": "004", "descripcion": "CARNES"},
         ]
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get("/api/v1/inventory/groups")
 
     assert response.status_code == 200
@@ -232,7 +284,7 @@ def test_presentations_endpoint_returns_ingredient_and_unit_fields(monkeypatch) 
             }
         ]
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get(
         "/api/v1/inventory/presentations",
         params={"item_id": "I01", "search": "bag", "limit": 1},
@@ -272,7 +324,7 @@ def test_physical_inventory_download_includes_only_warehouse_movements(monkeypat
             },
         ]
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get(
         "/api/v1/inventory/physical-count.xlsx",
         params={"warehouse_id": "3", "inventory_date": "2026-12-09"},
@@ -341,7 +393,7 @@ def test_development_physical_inventory_includes_system_balance(monkeypatch) -> 
             }
         ]
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     response = client.get(
         "/api/v1/inventory/physical-count-dev.xlsx",
         params={"warehouse_id": "3", "inventory_date": "2026-12-09"},
@@ -378,7 +430,7 @@ def test_development_physical_inventory_includes_system_balance(monkeypatch) -> 
 def test_physical_inventory_download_rejects_unknown_warehouse(monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(
-        main,
+        db,
         "_fetch_rows",
         lambda sql, parameters=(): calls.append((sql, parameters)) or [],
     )
@@ -409,6 +461,87 @@ def test_physical_inventory_page_is_available() -> None:
     assert "__TODAY__" not in response.text
 
 
+def test_incoming_posts_are_archived_and_listed(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("INCOMING_POSTS_DB", str(tmp_path / "incoming.sqlite3"))
+    payload = {
+        "IdEmpresa": "SR10.002MX12345",
+        "Ventas": [
+            {
+                "NumeroOrden": "51795",
+                "Almacen": "2",
+                "Conceptos": [{"IdProducto": "01005", "Cantidad": 1}],
+                "Pagos": [{"FormaPago": "Efectivo", "Importe": 120}],
+            }
+        ],
+    }
+
+    response = client.post(
+        "/api/v1/integrations/softrestaurant",
+        json=payload,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "received"
+    assert response.json()["id"] == 1
+    assert response.json()["received_at"].endswith("+00:00")
+    listed = client.get("/api/v1/integrations/softrestaurant")
+    assert listed.status_code == 200
+    assert listed.json()["items"] == [
+        {
+            "id": 1,
+            "received_at": response.json()["received_at"],
+            "content_type": "application/json",
+            "payload": payload,
+        }
+    ]
+    assert listed.json()["total"] == 1
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body", "expected_status"),
+    [
+        ("text/plain", b'{"ok":true}', 415),
+        ("application/json", b"{invalid", 400),
+        ("application/json", b'{"value":NaN}', 400),
+    ],
+)
+def test_incoming_posts_reject_invalid_content(
+    monkeypatch,
+    tmp_path,
+    content_type,
+    body,
+    expected_status,
+) -> None:
+    monkeypatch.setenv("INCOMING_POSTS_DB", str(tmp_path / "incoming.sqlite3"))
+
+    response = client.post(
+        "/api/v1/integrations/softrestaurant",
+        content=body,
+        headers={"content-type": content_type},
+    )
+
+    assert response.status_code == expected_status
+    assert client.get("/api/v1/integrations/softrestaurant").json()["total"] == 0
+
+
+def test_incoming_post_rejects_body_over_one_megabyte() -> None:
+    response = client.post(
+        "/api/v1/integrations/softrestaurant",
+        content=b" " * (1_048_576 + 1),
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == 413
+
+
+def test_incoming_posts_page_is_available() -> None:
+    response = client.get("/integration/incoming")
+
+    assert response.status_code == 200
+    assert "/api/v1/integrations/softrestaurant" in response.text
+    assert "Mensajes recibidos" in response.text
+
+
 def test_physical_inventory_pdf_downloads_standard_and_dev_variants(
     monkeypatch,
 ) -> None:
@@ -429,7 +562,7 @@ def test_physical_inventory_pdf_downloads_standard_and_dev_variants(
             item["system_stock"] = "12.5000"
         return [item]
 
-    monkeypatch.setattr(main, "_fetch_rows", fake_fetch_rows)
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
     for path, is_dev in (
         ("/api/v1/inventory/physical-count.pdf", False),
         ("/api/v1/inventory/physical-count-dev.pdf", True),
@@ -481,10 +614,10 @@ def test_connection_string_quotes_values_and_enables_encryption(monkeypatch) -> 
     }.items():
         monkeypatch.setenv(key, value)
 
-    connection_string = main._connection_string()
+    connection_string = db._connection_string()
     assert "PWD={pass}};word};" in connection_string
     assert "Encrypt=yes;TrustServerCertificate=yes;" in connection_string
 
 
 def test_json_value_preserves_decimal_precision() -> None:
-    assert main._json_value(Decimal("12.300")) == "12.300"
+    assert db._json_value(Decimal("12.300")) == "12.300"

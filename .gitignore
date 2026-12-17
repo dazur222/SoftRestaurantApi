@@ -3,4 +3,5 @@
 __pycache__/
 .pytest_cache/
 *.xlsx
+/data/incoming_posts.sqlite3*
 

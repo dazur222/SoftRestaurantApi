@@ -1,10 +1,21 @@
 # SoftRestaurantApi
 
-Read-only HTTP API for the SoftRestaurant SQL Server database. The endpoints
-below were selected after inspecting the live schema and confirming the
-relationships between populated sales, catalog, inventory, and purchasing
-tables. All endpoints are public and read-only. The API never accepts or
-executes caller-supplied SQL and does not expose arbitrary table browsing.
+HTTP API for the SoftRestaurant SQL Server database, with a JSON receiver for
+incoming ERP/PMS integration posts. The database endpoints are read-only and
+were selected after inspecting the live schema and confirming the relationships
+between populated sales, catalog, inventory, and purchasing tables. The API
+never accepts or executes caller-supplied SQL and does not expose arbitrary
+table browsing.
+
+## Application structure
+
+The project remains a single FastAPI application, with `app.main:app` as its
+entry point. Database connection and serialization helpers live in
+`app/database.py`; typed query-result models are in `app/models.py`; and
+parameterized SQL is grouped into domain methods under `app/repositories/`.
+Endpoint modules in `app/routers/` validate requests and delegate data access
+to those repositories. Physical-count Excel/PDF presentation remains in
+`app/routers/physical_inventory.py`.
 
 ## Endpoints
 
@@ -13,6 +24,9 @@ Interactive OpenAPI documentation is available at `/docs`.
 | Method and path | Access | Description |
 | --- | --- | --- |
 | `GET /health` | Public | Liveness check. Does not connect to SQL Server. |
+| `POST /api/v1/integrations/softrestaurant` | Public | Accepts and archives a SoftRestaurant ERP sales post. |
+| `GET /api/v1/integrations/softrestaurant` | Public | Lists archived posts (50 by default; limit 1–100, offset 0+). |
+| `GET /integration/incoming` | Public | GUI showing the latest received posts; refreshes every 10 seconds. |
 | `GET /api/v1/status` | Public | Runs `SELECT 1` to verify database connectivity. |
 | `GET /api/v1/sales` | Public | Paginated check headers; filter by date range, paid status, and cancellation status. |
 | `GET /api/v1/sales/summary` | Public | Daily total, active, paid, and cancelled check counts and non-cancelled totals. |
@@ -79,9 +93,33 @@ reached. A missing sale, purchase, or purchase order returns `404`. Invalid
 date ranges and pagination values return `422`.
 
 **Public access warning:** anyone who can reach the Caddy hostname can query
-these endpoints without credentials. Use only on a network/hostname where
-public read access is intended. Restrict inbound traffic at the firewall or
-network edge if the data should only be available to selected clients.
+these endpoints without credentials. The incoming-post endpoint also accepts
+unauthenticated writes, and the monitoring page exposes stored payloads. Use
+only on a network/hostname where this access is intended. Restrict inbound
+traffic at the firewall or network edge if the data should only be available
+to selected clients.
+
+The [SoftRestaurant ERP/PMS integration article](https://softrestaurant.zohodesk.com/portal/es/kb/articles/m%C3%B3dulo-de-integraci%C3%B3n-erp-y-psm)
+describes ERP sales posts as JSON with top-level `IdEmpresa` and `Ventas`
+fields. The receiver accepts valid UTF-8 JSON with
+`Content-Type: application/json` (or an `application/*+json` type), and limits
+the request body to 1 MiB. It archives the raw payload and returns `200 OK`
+with a generated post ID and UTC receive time; it does not validate or process
+the sale or return ERP-specific business results. Payloads are stored in a
+local SQLite archive at `data/incoming_posts.sqlite3` by default; set
+`INCOMING_POSTS_DB` to use another path.
+
+This receiver covers the ERP sales POST flow only. The article describes PMS
+operations (`GetRoom`, `PMSEnvios`, and `PMSCancelacion`) as services called by
+SoftRestaurant; those PMS services are not implemented here.
+
+Example receiver request:
+
+```sh
+curl -X POST "https://odootest.opik.net/api/v1/integrations/softrestaurant" \
+  -H "Content-Type: application/json" \
+  -d '{"IdEmpresa":"SR10.002MX12345","Ventas":[{"NumeroOrden":"51795","Almacen":"2","Conceptos":[{"IdProducto":"01005","Cantidad":1}],"Pagos":[{"FormaPago":"Efectivo","Importe":120}]}]}'
+```
 
 ### Database coverage
 
