@@ -461,6 +461,7 @@ def test_physical_inventory_page_is_available() -> None:
     assert "__TODAY__" not in response.text
 
 
+<<<<<<< HEAD
 def test_incoming_posts_are_archived_and_listed(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("INCOMING_POSTS_DB", str(tmp_path / "incoming.sqlite3"))
     payload = {
@@ -540,6 +541,21 @@ def test_incoming_posts_page_is_available() -> None:
     assert response.status_code == 200
     assert "/api/v1/integrations/softrestaurant" in response.text
     assert "Mensajes recibidos" in response.text
+=======
+def test_dashboard_and_static_assets_are_available() -> None:
+    dashboard = client.get("/dashboard")
+    stylesheet = client.get("/static/dashboard.css")
+    script = client.get("/static/dashboard.js")
+
+    assert dashboard.status_code == 200
+    assert dashboard.headers["content-type"].startswith("text/html")
+    assert "Resumen" in dashboard.text
+    assert 'id="sales-chart"' in dashboard.text
+    assert stylesheet.status_code == 200
+    assert "stats-grid" in stylesheet.text
+    assert script.status_code == 200
+    assert "/api/v1/sales/summary" in script.text
+>>>>>>> afab0168220016798d38e501b7e55294b6f0ee1e
 
 
 def test_physical_inventory_pdf_downloads_standard_and_dev_variants(
