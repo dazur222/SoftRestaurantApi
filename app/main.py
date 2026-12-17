@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .routers import (
@@ -21,11 +22,18 @@ app = FastAPI(
     ),
     version="1.0.0",
 )
+static_directory = Path(__file__).parent / "static"
+
 app.mount(
     "/static",
-    StaticFiles(directory=Path(__file__).parent / "static"),
+    StaticFiles(directory=static_directory),
     name="static",
 )
+
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard() -> FileResponse:
+    return FileResponse(static_directory / "dashboard.html")
 
 app.include_router(service.router)
 app.include_router(incoming_posts.router)
