@@ -118,6 +118,7 @@ class InventoryRepository(BaseRepository):
         self,
         warehouse_id: str | None,
         item_id: str | None,
+        search: str | None,
         limit: int,
         offset: int,
     ) -> PageResult[InventoryStockRow]:
@@ -129,6 +130,21 @@ class InventoryRepository(BaseRepository):
         if item_id is not None:
             clauses.append("a.idinsumo = ?")
             parameters.append(item_id)
+        if search is not None:
+            clauses.append(
+                """
+                (
+                    a.idinsumo LIKE ?
+                    OR EXISTS (
+                        SELECT 1
+                        FROM dbo.insumos i
+                        WHERE i.idinsumo = a.idinsumo AND i.descripcion LIKE ?
+                    )
+                )
+                """.strip()
+            )
+            pattern = f"%{search}%"
+            parameters.extend((pattern, pattern))
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         count_rows = self.query(
             f"SELECT COUNT_BIG(*) AS total FROM dbo.acumuladoinsumos a{where}",
@@ -198,6 +214,7 @@ class InventoryRepository(BaseRepository):
         to_date: date | None,
         warehouse_id: str | None,
         item_id: str | None,
+        search: str | None,
         limit: int,
         offset: int,
     ) -> PageResult[InventoryMovementRow]:
@@ -208,6 +225,21 @@ class InventoryRepository(BaseRepository):
         if item_id is not None:
             clauses.append("m.idinsumo = ?")
             parameters.append(item_id)
+        if search is not None:
+            clauses.append(
+                """
+                (
+                    m.idinsumo LIKE ?
+                    OR EXISTS (
+                        SELECT 1
+                        FROM dbo.insumos i
+                        WHERE i.idinsumo = m.idinsumo AND i.descripcion LIKE ?
+                    )
+                )
+                """.strip()
+            )
+            pattern = f"%{search}%"
+            parameters.extend((pattern, pattern))
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         count_rows = self.query(
             f"SELECT COUNT_BIG(*) AS total FROM dbo.movsinv m{where}",

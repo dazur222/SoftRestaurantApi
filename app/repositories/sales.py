@@ -8,6 +8,7 @@ from ..models import (
     SaleLineRow,
     SalePaymentRow,
     SaleRow,
+    SalesProductRow,
     SalesSummaryRow,
 )
 from .base import BaseRepository
@@ -20,6 +21,8 @@ class SalesRepository(BaseRepository):
         to_date: date | None,
         paid: bool | None,
         cancelled: bool | None,
+        order_by: str,
+        direction: str,
         limit: int,
         offset: int,
     ) -> PageResult[SaleRow]:
@@ -31,6 +34,13 @@ class SalesRepository(BaseRepository):
             clauses.append("ISNULL(h.cancelado, 0) = ?")
             parameters.append(cancelled)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        order_columns = {
+            "date": "h.fecha",
+            "total": "h.total",
+            "folio": "h.folio",
+        }
+        order_column = order_columns[order_by]
+        order_direction = "ASC" if direction == "asc" else "DESC"
 
         count_rows = self.query(
             f"SELECT COUNT_BIG(*) AS total FROM dbo.cheques h{where}",
@@ -43,7 +53,7 @@ class SalesRepository(BaseRepository):
                    h.total, h.subtotal, h.descuento, h.tipodeservicio,
                    h.idarearestaurant, h.idempresa, h.idturno
             FROM dbo.cheques h{where}
-            ORDER BY h.fecha DESC, h.folio DESC
+            ORDER BY {order_column} {order_direction}, h.folio DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
             """,
             (*parameters, offset, limit),
@@ -83,6 +93,46 @@ class SalesRepository(BaseRepository):
         )
         return cast(
             ItemListResult[SalesSummaryRow],
+            {"items": items, "count": len(items)},
+        )
+
+    def sales_products(
+        self,
+        from_date: date | None,
+        to_date: date | None,
+        order_by: str,
+        direction: str,
+        limit: int,
+    ) -> ItemListResult[SalesProductRow]:
+        clauses, parameters = self.date_filters("h.fecha", from_date, to_date)
+        clauses.append("ISNULL(h.cancelado, 0) = 0")
+        where = " WHERE " + " AND ".join(clauses)
+        order_columns = {
+            "quantity": ("quantity_sold", "sales_total"),
+            "revenue": ("sales_total", "quantity_sold"),
+        }
+        order_column, tie_breaker = order_columns[order_by]
+        order_direction = "ASC" if direction == "asc" else "DESC"
+        items = self.query(
+            f"""
+            SELECT TOP (?) d.idproducto AS product_id,
+                   p.descripcion AS product_description,
+                   SUM(ISNULL(d.cantidad, 0)) AS quantity_sold,
+                   SUM(ISNULL(d.cantidad, 0) * ISNULL(d.precio, 0)) AS sales_total
+            FROM dbo.cheqdet d
+            INNER JOIN dbo.cheques h ON h.folio = d.foliodet
+            INNER JOIN dbo.productos p ON p.idproducto = d.idproducto
+            {where}
+            GROUP BY d.idproducto, p.descripcion
+            HAVING SUM(ISNULL(d.cantidad, 0)) > 0
+            ORDER BY {order_column} {order_direction},
+                     {tie_breaker} {order_direction},
+                     p.descripcion, d.idproducto
+            """,
+            (limit, *parameters),
+        )
+        return cast(
+            ItemListResult[SalesProductRow],
             {"items": items, "count": len(items)},
         )
 

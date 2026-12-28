@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -19,12 +19,14 @@ def list_sales(
     to_date: date | None = None,
     paid: bool | None = None,
     cancelled: bool | None = None,
+    order_by: Literal["date", "total", "folio"] = "date",
+    direction: Literal["asc", "desc"] = "desc",
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
-    """List check headers with optional date and status filters."""
+    """List check headers with optional date, status, and ordering filters."""
     return repository.list_sales(
-        from_date, to_date, paid, cancelled, limit, offset
+        from_date, to_date, paid, cancelled, order_by, direction, limit, offset
     )
 
 
@@ -41,6 +43,22 @@ def sales_summary(
     """Aggregate non-cancelled check counts and amounts by calendar date."""
     result = repository.sales_summary(from_date, to_date, limit)
     return {**result, "limit": limit}
+
+
+@router.get(
+    "/api/v1/sales/products",
+    tags=["sales"],
+    summary="Rank sold products",
+)
+def sales_products(
+    from_date: date | None = None,
+    to_date: date | None = None,
+    order_by: Literal["quantity", "revenue"] = "quantity",
+    direction: Literal["asc", "desc"] = "desc",
+    limit: int = Query(default=10, ge=1, le=20),
+) -> dict[str, Any]:
+    """Rank products on non-cancelled checks by quantity or revenue."""
+    return repository.sales_products(from_date, to_date, order_by, direction, limit)
 
 
 @router.get(

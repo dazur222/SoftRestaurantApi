@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101b2c">
-  <title>SoftRestaurant · Panel de control</title>
-  <link rel="stylesheet" href="/static/dashboard.css">
+  <meta name="theme-color" content="#30221b">
+  <title>Le Cougar Café · Panel de control</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v=11">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand" href="/dashboard" aria-label="SoftRestaurant inicio">
-        <span class="brand-mark">S</span>
-        <span><strong>soft<span>restaurant</span></strong><small>CONTROL CENTER</small></span>
+      <a class="brand" href="/dashboard" aria-label="Le Cougar Café inicio">
+        <span class="brand-mark">LC</span>
+        <span><strong>Le Cougar<span> Café</span></strong><small>CHIHUAHUA, CHIH.</small></span>
       </a>
       <div class="nav-label">ESPACIO DE TRABAJO</div>
       <nav class="navigation" aria-label="Navegación principal">
@@ -34,7 +34,7 @@
 
     <main class="main-content">
       <header class="topbar">
-        <div class="breadcrumbs"><span>SoftRestaurant</span><span class="crumb-separator">/</span><strong id="current-section">Resumen</strong></div>
+        <div class="breadcrumbs"><span>Le Cougar Café</span><span class="crumb-separator">/</span><strong id="current-section">Resumen</strong></div>
         <div class="topbar-right">
           <span class="live-status"><span class="status-dot" id="top-status-dot"></span><span id="top-status">Verificando conexión</span></span>
           <button class="icon-button" id="refresh-button" aria-label="Actualizar datos" title="Actualizar datos">↻</button>
@@ -52,28 +52,40 @@
         </div>
         <div class="notice error-notice hidden" id="global-error" role="alert"></div>
         <section class="view active" id="view-overview">
-          <div class="page-heading"><div><p class="eyebrow">TU NEGOCIO, DE UN VISTAZO</p><h1>Resumen</h1><p class="subtitle">Rendimiento de ventas y operación del restaurante.</p></div></div>
-          <div class="stats-grid">
-            <article class="stat-card"><div class="stat-top"><span>Venta bruta</span><span class="stat-icon mint">＄</span></div><strong id="stat-gross">—</strong><small id="stat-period">Periodo seleccionado</small></article>
-            <article class="stat-card"><div class="stat-top"><span>Ventas pagadas</span><span class="stat-icon blue">✓</span></div><strong id="stat-paid">—</strong><small id="stat-paid-count">Importe cobrado</small></article>
-            <article class="stat-card"><div class="stat-top"><span>Tickets activos</span><span class="stat-icon violet">▤</span></div><strong id="stat-checks">—</strong><small>Sin cancelaciones</small></article>
-            <article class="stat-card"><div class="stat-top"><span>Cancelaciones</span><span class="stat-icon amber">↗</span></div><strong id="stat-cancelled">—</strong><small>En el periodo</small></article>
+          <div class="overview-hero">
+            <div class="overview-hero-copy"><p class="eyebrow">CAFETERÍA · CHIHUAHUA</p><h1>Resumen</h1><p class="subtitle">Ventas y actividad diaria de Le Cougar Café.</p></div>
+            <article class="overview-total" aria-label="Importe bruto del periodo">
+              <div class="overview-total-label"><span class="overview-total-icon">＄</span><span>Importe bruto</span></div>
+              <strong id="stat-gross">—</strong>
+              <small id="stat-period">Periodo seleccionado</small>
+            </article>
           </div>
-          <div class="content-grid overview-grid">
+          <div class="overview-content-grid">
             <article class="panel chart-panel">
               <div class="panel-heading"><div><h2>Ventas por día</h2><p>Importes y tickets activos</p></div><span class="legend"><i></i> Venta bruta</span></div>
               <div class="chart-container" id="sales-chart"><div class="loading-state">Cargando ventas...</div></div>
             </article>
-            <article class="panel">
-              <div class="panel-heading"><div><h2>Estado del servicio</h2><p>Conexiones en tiempo real</p></div><span class="live-pill"><i></i> En vivo</span></div>
-              <div class="service-status">
-                <div class="service-row"><span class="service-symbol">API</span><div><strong>Servicio de datos</strong><small>FastAPI · Solo lectura</small></div><span class="service-value" id="api-health">Verificando</span></div>
-                <div class="service-row"><span class="service-symbol database">DB</span><div><strong>SoftRestaurant SQL</strong><small>Estado de conexión</small></div><span class="service-value" id="database-health">Verificando</span></div>
+            <article class="panel table-panel top-products-panel">
+              <div class="panel-heading">
+                <div><h2 id="top-products-title">Productos más vendidos</h2><p id="top-products-period-label">Esta semana</p></div>
+                <div class="ranking-controls">
+                  <label class="ranking-filter" for="top-products-period">Periodo
+                    <select id="top-products-period"><option value="last_7_days" selected>Últimos 7 días</option><option value="this_week">Semana actual</option><option value="last_week">Semana pasada</option><option value="this_month">Este mes</option><option value="dashboard">Periodo del tablero</option></select>
+                  </label>
+                  <label class="ranking-filter" for="top-products-order">Ordenar por
+                    <select id="top-products-order"><option value="quantity">Por unidad</option><option value="revenue">Por importe</option></select>
+                  </label>
+                </div>
               </div>
-              <a class="text-link" href="/docs" target="_blank" rel="noreferrer">Ver documentación de API <span>→</span></a>
+              <div class="subnav ranking-tabs" role="tablist" aria-label="Ranking de productos">
+                <button class="subnav-item active" type="button" role="tab" aria-selected="true" data-product-ranking="best">Más vendidos</button>
+                <button class="subnav-item" type="button" role="tab" aria-selected="false" data-product-ranking="least">Menos vendidos</button>
+              </div>
+              <div class="table-wrap"><table><thead id="top-products-head"></thead><tbody id="top-products-body"></tbody></table></div>
+              <div class="ranking-footer"><button class="button button-quiet hidden" id="top-products-more" type="button">Ver más productos</button></div>
             </article>
           </div>
-          <article class="panel table-panel">
+          <article class="panel table-panel overview-activity-panel">
             <div class="panel-heading"><div><h2>Actividad reciente</h2><p>Últimos tickets registrados</p></div><button class="button button-quiet" data-go="sales">Ver todas las ventas <span>→</span></button></div>
             <div class="table-wrap"><table><thead id="overview-head"></thead><tbody id="overview-body"></tbody></table></div>
           </article>
@@ -84,6 +96,7 @@
           <div class="panel filters-panel">
             <div class="filter-field"><label for="sales-paid">Pago</label><select id="sales-paid"><option value="">Todos</option><option value="true">Pagados</option><option value="false">Pendientes</option></select></div>
             <div class="filter-field"><label for="sales-cancelled">Estado</label><select id="sales-cancelled"><option value="">Todos</option><option value="false">Activos</option><option value="true">Cancelados</option></select></div>
+            <div class="filter-field"><label for="sales-order">Ordenar tickets</label><select id="sales-order"><option value="date_desc">Fecha: recientes primero</option><option value="date_asc">Fecha: antiguos primero</option><option value="total_desc">Total: mayor a menor</option><option value="total_asc">Total: menor a mayor</option><option value="folio_desc">Folio: mayor a menor</option><option value="folio_asc">Folio: menor a mayor</option></select></div>
             <button class="button button-primary" id="sales-search">Buscar ventas</button>
           </div>
           <div class="panel table-panel"><div class="panel-heading"><div><h2>Tickets</h2><p id="sales-count">—</p></div></div><div class="table-wrap"><table><thead id="sales-head"></thead><tbody id="sales-body"></tbody></table></div><div class="pagination" id="sales-pagination"></div></div>
@@ -96,7 +109,7 @@
           </div>
           <div class="panel filters-panel">
             <div class="filter-field"><label for="warehouse-filter">Almacén</label><select id="warehouse-filter"><option value="">Todos los almacenes</option></select></div>
-            <div class="filter-field search-field"><label for="inventory-search">Clave del insumo</label><input id="inventory-search" type="search" placeholder="Buscar por clave"></div>
+            <div class="filter-field search-field"><label for="inventory-search">Clave o nombre del insumo</label><input id="inventory-search" type="search" placeholder="Buscar por clave o nombre"></div>
             <button class="button button-primary" id="inventory-search-button">Aplicar filtros</button>
           </div>
           <div class="panel table-panel"><div class="panel-heading"><div><h2 id="inventory-table-title">Existencias actuales</h2><p id="inventory-count">—</p></div></div><div class="table-wrap"><table><thead id="inventory-head"></thead><tbody id="inventory-body"></tbody></table></div><div class="pagination" id="inventory-pagination"></div></div>
@@ -146,6 +159,6 @@
     </main>
   </div>
   <dialog id="detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">DETALLE</p><h2 id="detail-title">Detalle</h2></div><button class="icon-button" id="close-dialog" aria-label="Cerrar">×</button></div><div id="detail-content"></div></dialog>
-  <script src="/static/dashboard.js?v=2" defer></script>
+  <script src="/static/dashboard.js?v=10" defer></script>
 </body>
 </html>

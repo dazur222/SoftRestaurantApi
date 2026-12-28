@@ -106,6 +106,7 @@ class CatalogRepository(BaseRepository):
             item["receta_detalle"] = None
             item["precio"] = None
             item["costo_receta"] = None
+            item["ganancia"] = None
             item["price_cost_ratio"] = None
 
         if items:
@@ -193,6 +194,10 @@ class CatalogRepository(BaseRepository):
                     and recipe_cost is not None
                 ):
                     item["costo_receta"] = str(recipe_cost)
+                    if product_price is not None:
+                        item["ganancia"] = str(
+                            Decimal(str(product_price)) - recipe_cost
+                        )
                 if (
                     ingredients
                     and product_id not in incomplete_recipe_costs

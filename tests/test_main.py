@@ -41,6 +41,7 @@ def test_data_routes_are_public(monkeypatch) -> None:
     "path",
     [
         "/api/v1/sales/summary",
+        "/api/v1/sales/products",
         "/api/v1/catalog/groups",
         "/api/v1/reference/payment-methods",
         "/api/v1/inventory/warehouses",
@@ -124,6 +125,111 @@ def test_sales_list_applies_date_and_status_filters(monkeypatch) -> None:
         False,
     )
     assert calls[1][1] == (*calls[0][1], 3, 1)
+
+
+def test_sales_list_supports_total_ordering(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return [{"total": 0}] if "COUNT_BIG" in sql else []
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/sales",
+        params={"order_by": "total", "direction": "asc"},
+    )
+
+    assert response.status_code == 200
+    assert "ORDER BY h.total ASC, h.folio DESC" in calls[1][0]
+    assert calls[1][1] == (0, 100)
+
+
+def test_sales_list_rejects_unsupported_ordering(monkeypatch) -> None:
+    database = Mock(side_effect=AssertionError("database must not be accessed"))
+    monkeypatch.setattr(db, "database_connection", database)
+
+    response = client.get("/api/v1/sales?order_by=unknown")
+
+    assert response.status_code == 422
+    database.assert_not_called()
+
+
+def test_sales_products_rank_non_cancelled_items_and_filter_dates(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return [
+            {
+                "product_id": "P1",
+                "product_description": "Tacos",
+                "quantity_sold": "12",
+                "sales_total": "840.00",
+            }
+        ]
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/sales/products",
+        params={
+            "from_date": "2026-12-01",
+            "to_date": "2026-12-02",
+            "order_by": "revenue",
+            "limit": 5,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "product_id": "P1",
+                "product_description": "Tacos",
+                "quantity_sold": "12",
+                "sales_total": "840.00",
+            }
+        ],
+        "count": 1,
+    }
+    sql, parameters = calls[0]
+    assert "ISNULL(h.cancelado, 0) = 0" in sql
+    assert "SUM(ISNULL(d.cantidad, 0)) AS quantity_sold" in sql
+    assert "SUM(ISNULL(d.cantidad, 0) * ISNULL(d.precio, 0)) AS sales_total" in sql
+    assert "ORDER BY sales_total DESC" in sql
+    assert parameters == (5, date(2026, 12, 1), date(2026, 12, 2))
+
+
+def test_sales_products_default_order_has_unique_columns(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return []
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get("/api/v1/sales/products")
+
+    assert response.status_code == 200
+    sql = " ".join(calls[0][0].split())
+    assert "ORDER BY quantity_sold DESC, sales_total DESC" in sql
+    assert "ORDER BY quantity_sold DESC, quantity_sold DESC" not in sql
+
+
+def test_sales_products_can_rank_least_sold_first(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return []
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get("/api/v1/sales/products?direction=asc")
+
+    assert response.status_code == 200
+    sql = " ".join(calls[0][0].split())
+    assert "HAVING SUM(ISNULL(d.cantidad, 0)) > 0" in sql
+    assert "ORDER BY quantity_sold ASC, sales_total ASC" in sql
 
 
 def test_invalid_date_range_is_rejected_before_database_access(monkeypatch) -> None:
@@ -274,6 +380,33 @@ def test_catalog_products_include_recipe_and_price_cost_ratio(monkeypatch) -> No
     assert product["price_cost_ratio"] == "3.6"
     assert product["precio"] == "90.00"
     assert product["costo_receta"] == "25.00"
+    assert product["ganancia"] == "65.00"
+
+
+def test_catalog_gain_is_null_when_recipe_cost_is_unavailable(monkeypatch) -> None:
+    def fake_fetch_rows(sql, parameters=()):
+        if "COUNT_BIG(*) AS total" in sql:
+            return [{"total": 1}]
+        if "FROM dbo.productos p" in sql:
+            return [
+                {
+                    "idproducto": "P1",
+                    "descripcion": "Pasta",
+                    "product_price": "90.00",
+                }
+            ]
+        if "FROM dbo.costos c" in sql:
+            return []
+        raise AssertionError(f"Unexpected query: {sql}")
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get("/api/v1/catalog/products?include_suspended=true")
+
+    assert response.status_code == 200
+    product = response.json()["items"][0]
+    assert product["ganancia"] is None
+    assert product["costo_receta"] is None
+    assert product["price_cost_ratio"] is None
 
 
 def test_ingredients_endpoint_lists_catalog_without_requiring_stock(monkeypatch) -> None:
@@ -377,6 +510,57 @@ def test_presentations_endpoint_returns_ingredient_and_unit_fields(monkeypatch) 
     assert "LEFT JOIN dbo.insumos" in calls[1][0]
     assert calls[0][1] == ("%bag%", "%bag%", "I01")
     assert calls[1][1] == ("%bag%", "%bag%", "I01", 0, 1)
+
+
+def test_inventory_stock_search_matches_ingredient_code_or_name(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return [{"total": 1}] if "COUNT_BIG" in sql else []
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/inventory/stock",
+        params={"warehouse_id": "3", "search": "coffee"},
+    )
+
+    assert response.status_code == 200
+    assert "a.idinsumo LIKE ?" in calls[0][0]
+    assert "i.descripcion LIKE ?" in calls[0][0]
+    assert calls[0][1] == ("3", "%coffee%", "%coffee%")
+    assert calls[1][1] == ("3", "%coffee%", "%coffee%", 0, 100)
+
+
+def test_inventory_movements_search_matches_ingredient_code_or_name(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return [{"total": 0}] if "COUNT_BIG" in sql else []
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/inventory/movements",
+        params={
+            "from_date": "2026-12-01",
+            "to_date": "2026-12-02",
+            "warehouse_id": "3",
+            "search": "coffee",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "m.idinsumo LIKE ?" in calls[0][0]
+    assert "i.descripcion LIKE ?" in calls[0][0]
+    assert calls[0][1] == (
+        date(2026, 12, 1),
+        date(2026, 12, 2),
+        "3",
+        "%coffee%",
+        "%coffee%",
+    )
+    assert calls[1][1] == (*calls[0][1], 0, 100)
 
 
 def test_physical_inventory_download_includes_only_warehouse_movements(monkeypatch) -> None:
@@ -631,11 +815,29 @@ def test_dashboard_and_static_assets_are_available() -> None:
     assert dashboard.headers["cache-control"] == "no-store"
     assert "Resumen" in dashboard.text
     assert 'id="sales-chart"' in dashboard.text
-    assert "/static/dashboard.js?v=2" in dashboard.text
+    assert "/static/dashboard.css?v=11" in dashboard.text
+    assert "/static/dashboard.js?v=10" in dashboard.text
+    assert 'class="overview-hero"' in dashboard.text
+    assert 'class="overview-content-grid"' in dashboard.text
     assert stylesheet.status_code == 200
     assert "stats-grid" in stylesheet.text
+    assert "Estado del servicio" not in dashboard.text
+    assert 'id="stat-gross"' in dashboard.text
+    assert 'id="stat-paid"' not in dashboard.text
+    assert 'id="stat-checks"' not in dashboard.text
+    assert 'id="stat-cancelled"' not in dashboard.text
+    assert "weekday: \"short\"" in script.text
     assert script.status_code == 200
     assert "/api/v1/sales/summary" in script.text
+    assert "/api/v1/sales/products" in script.text
+    assert 'id="top-products-period"' in dashboard.text
+    assert 'id="top-products-order"' in dashboard.text
+    assert "Por unidad" in dashboard.text
+    assert "Por importe" in dashboard.text
+    assert "purchaseDetailTable" in script.text
+    assert "GANANCIA" in script.text
+    assert 'data-product-ranking="least"' in dashboard.text
+    assert 'id="top-products-more"' in dashboard.text
 
 
 def test_physical_inventory_pdf_downloads_standard_and_dev_variants(

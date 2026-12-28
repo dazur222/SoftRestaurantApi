@@ -68,12 +68,13 @@ def list_ingredient_presentations(
 def list_inventory_stock(
     warehouse_id: str | None = None,
     item_id: str | None = None,
+    search: str | None = Query(default=None, min_length=1, max_length=100),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
     """Read current balances from acumuladoinsumos, joined to ingredient/warehouse labels."""
     return repository.list_inventory_stock(
-        warehouse_id, item_id, limit, offset
+        warehouse_id, item_id, search, limit, offset
     )
 
 
@@ -102,12 +103,13 @@ def list_inventory_movements(
     to_date: date | None = None,
     warehouse_id: str | None = None,
     item_id: str | None = None,
+    search: str | None = Query(default=None, min_length=1, max_length=100),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
     """Read dated movements from movsinv, including check/purchase references."""
     return repository.list_inventory_movements(
-        from_date, to_date, warehouse_id, item_id, limit, offset
+        from_date, to_date, warehouse_id, item_id, search, limit, offset
     )
 
 

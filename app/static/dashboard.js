@@ -8,6 +8,8 @@ let purchaseTab = "purchases";
 let currentView = "overview";
 let warehouses = [];
 let groups = [];
+let productRanking = "best";
+let showMoreProducts = false;
 function includeSuspendedProducts() {
   return $("#product-suspended")?.value === "true";
 }
@@ -129,7 +131,7 @@ function badgeColumn(key, labels) {
   return {
     label: key === "pagado" ? "Pago" : "Estado",
     render(row) {
-      const truthy = row[key] === true || row[key] === 1 || row[key] === "1";
+      const truthy = isFlagSet(row[key]);
       const text = labels[truthy ? "true" : "false"];
       const td = document.createElement("td");
       const badge = document.createElement("span");
@@ -139,6 +141,10 @@ function badgeColumn(key, labels) {
       return td;
     },
   };
+}
+
+function isFlagSet(value) {
+  return value === true || value === 1 || value === "1" || value === "true";
 }
 
 function renderPagination(id, total, offset, key, reload) {
@@ -169,10 +175,6 @@ function setStatus(connected, message) {
   }
   $("#sidebar-status").textContent = connected ? "Conectado" : "Sin conexión";
   $("#top-status").textContent = message;
-  $("#api-health").textContent = "Disponible";
-  $("#api-health").className = "service-value ok";
-  $("#database-health").textContent = connected ? "Conectada" : "No disponible";
-  $("#database-health").className = `service-value ${connected ? "ok" : "failed"}`;
 }
 
 async function loadStatus() {
@@ -181,8 +183,6 @@ async function loadStatus() {
     setStatus(true, "Base de datos conectada");
   } catch {
     setStatus(false, "Base de datos no disponible");
-    $("#api-health").textContent = "Disponible";
-    $("#api-health").className = "service-value ok";
   }
 }
 
@@ -198,8 +198,8 @@ function drawSalesChart(items) {
   }
   const ordered = [...items].sort((a, b) => String(a.sale_date).localeCompare(String(b.sale_date)));
   const width = Math.max(container.clientWidth || 600, 360);
-  const height = 195;
-  const pad = { top: 14, right: 8, bottom: 31, left: 44 };
+  const height = 220;
+  const pad = { top: 14, right: 8, bottom: 51, left: 44 };
   const chartWidth = width - pad.left - pad.right;
   const chartHeight = height - pad.top - pad.bottom;
   const values = ordered.map((item) => Number(item.gross_total) || 0);
@@ -227,7 +227,14 @@ function drawSalesChart(items) {
     label.textContent = formatNumber(max * (3 - index) / 3);
     svg.append(label);
   }
-  const labelEvery = Math.max(1, Math.ceil(ordered.length / 7));
+  const labelCount = Math.min(7, ordered.length);
+  const labeledIndexes = new Set(
+    Array.from({ length: labelCount }, (_, labelIndex) => (
+      labelCount === 1
+        ? 0
+        : Math.round(labelIndex * (ordered.length - 1) / (labelCount - 1))
+    )),
+  );
   ordered.forEach((item, index) => {
     const value = Number(item.gross_total) || 0;
     const barHeight = Math.max(value ? 2 : 0, value / max * chartHeight);
@@ -243,15 +250,23 @@ function drawSalesChart(items) {
     tooltip.textContent = `${formatDate(item.sale_date)} · ${formatMoney(value)} · ${formatNumber(item.active_check_count)} tickets`;
     rect.append(tooltip);
     svg.append(rect);
-    if (index % labelEvery === 0 || index === ordered.length - 1) {
+    if (labeledIndexes.has(index)) {
       const date = new Date(`${item.sale_date}T00:00:00`);
-      const label = document.createElementNS(svg.namespaceURI, "text");
-      label.setAttribute("x", pad.left + step * index + step / 2);
-      label.setAttribute("y", height - 7);
-      label.setAttribute("text-anchor", "middle");
-      label.setAttribute("class", "chart-label");
-      label.textContent = new Intl.DateTimeFormat("es-MX", { day: "2-digit", month: "short" }).format(date);
-      svg.append(label);
+      const xLabel = pad.left + step * index + step / 2;
+      const dateLabel = document.createElementNS(svg.namespaceURI, "text");
+      dateLabel.setAttribute("x", xLabel);
+      dateLabel.setAttribute("y", height - 27);
+      dateLabel.setAttribute("text-anchor", "middle");
+      dateLabel.setAttribute("class", "chart-label");
+      dateLabel.textContent = new Intl.DateTimeFormat("es-MX", { day: "2-digit", month: "short" }).format(date);
+      svg.append(dateLabel);
+      const weekdayLabel = document.createElementNS(svg.namespaceURI, "text");
+      weekdayLabel.setAttribute("x", xLabel);
+      weekdayLabel.setAttribute("y", height - 8);
+      weekdayLabel.setAttribute("text-anchor", "middle");
+      weekdayLabel.setAttribute("class", "chart-label chart-weekday-label");
+      weekdayLabel.textContent = new Intl.DateTimeFormat("es-MX", { weekday: "short" }).format(date).replace(".", "");
+      svg.append(weekdayLabel);
     }
   });
   container.append(svg);
@@ -265,16 +280,8 @@ async function loadOverview() {
       api("/api/v1/sales", { ...dateParams(), limit: 8, offset: 0 }),
     ]);
     const items = summary.items || [];
-    const activeChecks = items.reduce((sum, item) => sum + (Number(item.active_check_count) || 0), 0);
-    const cancelled = items.reduce((sum, item) => sum + (Number(item.cancelled_count) || 0), 0);
     const gross = items.reduce((sum, item) => sum + (Number(item.gross_total) || 0), 0);
-    const paid = items.reduce((sum, item) => sum + (Number(item.paid_total) || 0), 0);
-    const paidCount = items.reduce((sum, item) => sum + (Number(item.paid_count) || 0), 0);
     $("#stat-gross").textContent = formatMoney(gross);
-    $("#stat-paid").textContent = formatMoney(paid);
-    $("#stat-checks").textContent = formatNumber(activeChecks);
-    $("#stat-cancelled").textContent = formatNumber(cancelled);
-    $("#stat-paid-count").textContent = `${formatNumber(paidCount)} tickets pagados`;
     $("#stat-period").textContent = `${formatDate($("#date-from").value)} – ${formatDate($("#date-to").value)}`;
     drawSalesChart(items);
     const columns = [
@@ -294,18 +301,80 @@ async function loadOverview() {
       } },
     ];
     renderTable("overview-head", "overview-body", columns, sales.items || []);
+    await loadTopProducts();
   } catch (error) {
     setError(`No se pudo cargar el resumen: ${error.message}`);
     $("#sales-chart").innerHTML = '<div class="chart-empty">No fue posible cargar el gráfico.</div>';
   }
 }
 
+async function loadTopProducts() {
+  const columns = [
+    { label: "PRODUCTO", value: (row) => row.product_description || row.product_id, className: "cell-primary" },
+    { label: "UNIDADES", value: (row) => formatNumber(row.quantity_sold), className: "amount" },
+    { label: "IMPORTE", value: (row) => formatMoney(row.sales_total), className: "amount" },
+  ];
+  const period = productRankingDateRange();
+  $("#top-products-period-label").textContent = `${productRankingPeriodLabel()} · ${formatDate(period.from_date)} – ${formatDate(period.to_date)}`;
+  try {
+    const result = await api("/api/v1/sales/products", {
+      ...period,
+      order_by: $("#top-products-order").value,
+      direction: productRanking === "best" ? "desc" : "asc",
+      limit: showMoreProducts ? 20 : 5,
+    });
+    const rows = result.items || [];
+    renderTable("top-products-head", "top-products-body", columns, rows, "No hay productos vendidos en el periodo seleccionado.");
+    const moreButton = $("#top-products-more");
+    moreButton.classList.toggle("hidden", showMoreProducts ? rows.length <= 5 : rows.length < 5);
+    moreButton.textContent = showMoreProducts ? "Ver menos productos" : "Ver más productos";
+  } catch (error) {
+    setError(`No se pudieron cargar los productos más vendidos: ${error.message}`);
+    renderTable("top-products-head", "top-products-body", columns, [], "No fue posible cargar el ranking.");
+    $("#top-products-more").classList.add("hidden");
+  }
+}
+
+function productRankingDateRange() {
+  const period = $("#top-products-period").value;
+  if (period === "dashboard") return dateParams();
+
+  const today = new Date();
+  if (period === "last_7_days") {
+    const sevenDaysAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+    return { from_date: localDate(sevenDaysAgo), to_date: localDate(today) };
+  }
+  const mondayOffset = (today.getDay() + 6) % 7;
+  const thisMonday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - mondayOffset);
+  if (period === "last_week") {
+    const lastMonday = new Date(thisMonday.getFullYear(), thisMonday.getMonth(), thisMonday.getDate() - 7);
+    const lastSunday = new Date(thisMonday.getFullYear(), thisMonday.getMonth(), thisMonday.getDate() - 1);
+    return { from_date: localDate(lastMonday), to_date: localDate(lastSunday) };
+  }
+  if (period === "this_month") {
+    return { from_date: localDate(new Date(today.getFullYear(), today.getMonth(), 1)), to_date: localDate(today) };
+  }
+  return { from_date: localDate(thisMonday), to_date: localDate(today) };
+}
+
+function productRankingPeriodLabel() {
+  return {
+    last_7_days: "Últimos 7 días",
+    this_week: "Semana actual",
+    last_week: "Semana pasada",
+    this_month: "Este mes",
+    dashboard: "Periodo del tablero",
+  }[$("#top-products-period").value];
+}
+
 async function loadSales() {
   clearError();
   const offset = pageState.sales;
+  const [orderBy, direction] = $("#sales-order").value.split("_");
   try {
     const result = await api("/api/v1/sales", {
-      ...dateParams(), paid: $("#sales-paid").value, cancelled: $("#sales-cancelled").value, limit: PAGE_SIZE, offset,
+      ...dateParams(), paid: $("#sales-paid").value, cancelled: $("#sales-cancelled").value,
+      order_by: orderBy, direction, limit: PAGE_SIZE, offset,
     });
     dataState.sales = result.items || [];
     $("#sales-count").textContent = `${formatNumber(result.total)} tickets encontrados`;
@@ -364,13 +433,7 @@ async function loadInventory() {
   const params = { limit: PAGE_SIZE, offset };
   if (inventoryTab === "stock" || inventoryTab === "movements") params.warehouse_id = warehouse;
   if (inventoryTab === "movements") Object.assign(params, dateParams());
-  if (inventoryTab === "ingredients" || inventoryTab === "stock" || inventoryTab === "movements") {
-    if (search) params.item_id = search;
-  }
-  if (inventoryTab === "ingredients" && search) {
-    delete params.item_id;
-    params.search = search;
-  }
+  if (search) params.search = search;
   try {
     const result = await api(inventoryEndpoint(), params);
     dataState.inventory = result.items || [];
@@ -471,17 +534,102 @@ function detailButton(id, kind) {
 
 async function showPurchaseDetail(id, kind) {
   const isOrder = kind === "order";
-  $("#detail-title").textContent = `${isOrder ? "Orden" : "Compra"} ${id}`;
+  $("#detail-title").textContent = `${isOrder ? "Orden de compra" : "Compra"} ${id}`;
   $("#detail-content").textContent = "Cargando detalle...";
   $("#detail-dialog").showModal();
   try {
     const detail = await api(`/api/v1/purchases/${isOrder ? "orders/" : ""}${encodeURIComponent(id)}`);
-    const pre = document.createElement("pre");
-    pre.textContent = JSON.stringify(detail, null, 2);
-    $("#detail-content").replaceChildren(pre);
+    const header = detail[isOrder ? "order" : "purchase"];
+    if (!header) throw new Error("La respuesta no contiene el encabezado del documento.");
+
+    const title = isOrder ? `Orden de compra · Folio ${header.folio || id}` : `Compra · Folio ${header.folio || id}`;
+    $("#detail-title").textContent = title;
+    const content = $("#detail-content");
+    content.replaceChildren();
+
+    const status = isFlagSet(header.cancelado) ? "Cancelada" : "Activa";
+    const fields = [
+      ["Proveedor", header.supplier_name || header.idproveedor],
+      ["Fecha", formatDate(isOrder ? header.fechacaptura : header.fechaaplicacion)],
+      [isOrder ? "Fecha de recepción" : "Factura", isOrder ? formatDate(header.fecharecepcion) : header.foliofactura],
+      ["Estado", status],
+      ...(isOrder ? [["Aplicación", isFlagSet(header.aplicada) ? "Aplicada" : "Pendiente"]] : []),
+      ["Subtotal", header.subtotal == null ? "—" : formatMoney(header.subtotal)],
+      ["Total", header.total == null ? "—" : formatMoney(header.total)],
+    ];
+    const summary = document.createElement("div");
+    summary.className = "purchase-detail-summary";
+    for (const [label, value] of fields) {
+      const field = document.createElement("article");
+      field.className = `purchase-detail-field${label === "Total" ? " total" : ""}`;
+      const fieldLabel = document.createElement("span");
+      fieldLabel.textContent = label;
+      const fieldValue = document.createElement("strong");
+      fieldValue.textContent = value == null || value === "" ? "—" : String(value);
+      field.append(fieldLabel, fieldValue);
+      summary.append(field);
+    }
+
+    const items = Array.isArray(detail.items) ? detail.items : [];
+    const itemsTitle = document.createElement("h3");
+    itemsTitle.className = "purchase-detail-section-title";
+    itemsTitle.textContent = `Insumos (${formatNumber(items.length)})`;
+    content.append(summary, itemsTitle, purchaseDetailTable(items));
   } catch (error) {
     $("#detail-content").textContent = `No se pudo cargar el detalle: ${error.message}`;
   }
+}
+
+function purchaseDetailTable(items) {
+  const columns = [
+    { label: "CLAVE", value: (item) => item.idinsumo },
+    { label: "INSUMO", value: (item) => item.ingredient_description || item.idinsumo },
+    { label: "ALMACÉN", value: (item) => item.warehouse_name || item.idalmacen },
+    { label: "CANTIDAD", value: (item) => formatNumber(item.cantidad) },
+    { label: "COSTO UNITARIO", value: (item) => item.costo == null ? "—" : formatMoney(item.costo) },
+    { label: "DESCUENTO", value: (item) => item.descuento == null ? "—" : formatNumber(item.descuento) },
+    { label: "IMPUESTOS", value: (item) => purchaseTaxTotal(item) },
+    { label: "TOTAL", value: (item) => item.importeconimpuestos == null ? "—" : formatMoney(item.importeconimpuestos) },
+  ];
+  const wrap = document.createElement("div");
+  wrap.className = "table-wrap purchase-detail-table";
+  const table = document.createElement("table");
+  const head = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  for (const column of columns) {
+    const th = document.createElement("th");
+    th.textContent = column.label;
+    headerRow.append(th);
+  }
+  head.append(headerRow);
+  const body = document.createElement("tbody");
+  if (!items.length) {
+    const row = document.createElement("tr");
+    const empty = cell("No hay insumos registrados en este documento.", "empty-row");
+    empty.colSpan = columns.length;
+    row.append(empty);
+    body.append(row);
+  } else {
+    for (const item of items) {
+      const row = document.createElement("tr");
+      for (const column of columns) {
+        row.append(cell(column.value(item)));
+      }
+      body.append(row);
+    }
+  }
+  table.append(head, body);
+  wrap.append(table);
+  return wrap;
+}
+
+function purchaseTaxTotal(item) {
+  const taxes = [item.impuesto1importe, item.impuesto2importe, item.impuesto3importe]
+    .filter((value) => value != null && value !== "")
+    .map(Number);
+  return taxes.length && taxes.every(Number.isFinite)
+    ? formatMoney(taxes.reduce((total, value) => total + value, 0))
+    : "—";
 }
 
 async function loadCatalog() {
@@ -502,6 +650,7 @@ async function loadCatalog() {
       { label: "CLAVE", key: "idproducto", className: "cell-primary" },
       { label: "PRODUCTO", key: "descripcion" },
       { label: "GRUPO", value: (row) => row.group_description || row.idgrupo },
+      { label: "GANANCIA", value: (row) => row.ganancia == null ? "—" : formatMoney(row.ganancia), className: "amount" },
       {
         label: "PRECIO/COSTO",
         value: (row) => row.price_cost_ratio == null
@@ -553,6 +702,8 @@ function showProductDetail(product) {
   const subtitle = document.createElement("p");
   subtitle.className = "product-detail-subtitle";
   subtitle.textContent = `Clave ${product.idproducto} · ${product.group_description || product.idgrupo || "Sin grupo"}`;
+  const profit = product.ganancia == null ? NaN : Number(product.ganancia);
+  const profitTone = !Number.isFinite(profit) ? "neutral" : profit > 0 ? "good" : profit < 0 ? "danger" : "warning";
   const ratio = product.price_cost_ratio == null ? NaN : Number(product.price_cost_ratio);
   const ratioTone = !Number.isFinite(ratio) ? "neutral" : ratio >= 3 ? "good" : ratio >= 2 ? "warning" : "danger";
   const metrics = document.createElement("div");
@@ -560,6 +711,12 @@ function showProductDetail(product) {
   metrics.append(
     productMetric("Precio de venta", product.precio == null ? "—" : formatMoney(product.precio)),
     productMetric("Costo de receta", product.costo_receta == null ? "—" : formatMoney(product.costo_receta)),
+    productMetric(
+      "Ganancia",
+      Number.isFinite(profit) ? formatMoney(profit) : "—",
+      profitTone,
+      "Precio de venta − costo total de receta",
+    ),
     productMetric(
       "Precio / costo",
       Number.isFinite(ratio) ? `${formatNumber(ratio)}×` : "—",
@@ -649,8 +806,10 @@ async function fetchAllRows(endpoint, params) {
 
 async function exportRows(key) {
   if (key === "sales") {
+    const [orderBy, direction] = $("#sales-order").value.split("_");
     return fetchAllRows("/api/v1/sales", {
       ...dateParams(), paid: $("#sales-paid").value, cancelled: $("#sales-cancelled").value,
+      order_by: orderBy, direction,
     });
   }
   if (key === "inventory") {
@@ -660,8 +819,7 @@ async function exportRows(key) {
       params.warehouse_id = $("#warehouse-filter").value;
     }
     if (inventoryTab === "movements") Object.assign(params, dateParams());
-    if (search && inventoryTab === "ingredients") params.search = search;
-    else if (search) params.item_id = search;
+    if (search) params.search = search;
     return fetchAllRows(inventoryEndpoint(), params);
   }
   if (key === "purchasing") {
@@ -749,6 +907,29 @@ $("#apply-dates").addEventListener("click", () => {
   if (currentView === "inventory" && inventoryTab === "movements") loadInventory();
 });
 $("#sales-search").addEventListener("click", () => { pageState.sales = 0; loadSales(); });
+$("#top-products-period").addEventListener("change", () => {
+  showMoreProducts = false;
+  loadTopProducts();
+});
+$("#top-products-order").addEventListener("change", () => {
+  showMoreProducts = false;
+  loadTopProducts();
+});
+$$("[data-product-ranking]").forEach((tab) => tab.addEventListener("click", () => {
+  productRanking = tab.dataset.productRanking;
+  showMoreProducts = false;
+  $$("#view-overview [data-product-ranking]").forEach((item) => {
+    const selected = item.dataset.productRanking === productRanking;
+    item.classList.toggle("active", selected);
+    item.setAttribute("aria-selected", String(selected));
+  });
+  $("#top-products-title").textContent = productRanking === "best" ? "Productos más vendidos" : "Productos menos vendidos";
+  loadTopProducts();
+}));
+$("#top-products-more").addEventListener("click", () => {
+  showMoreProducts = !showMoreProducts;
+  loadTopProducts();
+});
 $("#inventory-search-button").addEventListener("click", () => { pageState.inventory = 0; loadInventory(); });
 $("#purchasing-search").addEventListener("click", () => { pageState.purchasing = 0; loadPurchasing(); });
 $("#product-search-button").addEventListener("click", () => { pageState.catalog = 0; loadCatalog(); });

@@ -60,6 +60,13 @@ class SalesSummaryRow(TypedDict, total=False):
     paid_total: RowValue
 
 
+class SalesProductRow(TypedDict, total=False):
+    product_id: RowValue
+    product_description: RowValue
+    quantity_sold: RowValue
+    sales_total: RowValue
+
+
 class SaleLineRow(TypedDict, total=False):
     foliodet: RowValue
     movimiento: RowValue
@@ -119,6 +126,7 @@ class ProductRow(TypedDict, total=False):
     receta_detalle: list[RecipeIngredientRow] | None
     precio: RowValue
     costo_receta: RowValue
+    ganancia: RowValue
     price_cost_ratio: RowValue
     nofacturable: RowValue
     usarcomedor: RowValue

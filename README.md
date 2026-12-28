@@ -45,6 +45,7 @@ Interactive OpenAPI documentation is available at `/docs`.
 | `GET /api/v1/status` | Public | Runs `SELECT 1` to verify database connectivity. |
 | `GET /api/v1/sales` | Public | Paginated check headers; filter by date range, paid status, and cancellation status. |
 | `GET /api/v1/sales/summary` | Public | Daily total, active, paid, and cancelled check counts and non-cancelled totals. |
+| `GET /api/v1/sales/products` | Public | Ranks products sold on non-cancelled checks by quantity or sales amount. |
 | `GET /api/v1/sales/{folio}` | Public | One check with product lines and payment-method amounts. |
 | `GET /api/v1/catalog/groups` | Public | Product groups and product counts. |
 | `GET /api/v1/catalog/products` | Public | Search products by text, group, and sales channel; suspended products are excluded by default. |
@@ -71,18 +72,26 @@ Interactive OpenAPI documentation is available at `/docs`.
 ### Request parameters and responses
 
 * Sales accept optional `from_date` and `to_date` (`YYYY-MM-DD`, inclusive),
-  `paid`, and `cancelled`; they default to all statuses and dates.
+  `paid`, and `cancelled`; they default to all statuses and dates. Sales can be
+  ordered by `date`, `total`, or `folio`, with `direction=asc|desc` (defaults
+  to `date` descending).
 * The daily sales summary accepts the same date range and a `limit` from 1 to
   366 (default 90).
+* The sold-products ranking accepts the same date range, `order_by=quantity|revenue`
+  (defaults to quantity), `direction=asc|desc` (defaults to descending), and a
+  `limit` from 1 to 20 (default 10). Cancelled checks and products with no net
+  positive quantity are excluded.
 * Product search accepts `search`, `group_id`, `available_for`, and
   `include_suspended` (defaults to `false`). Valid channel values: `quick`,
   `delivery`, `dine_in`, `cedis`, `online_menu`, `kiosk`.
   Results include `receta_detalle` with each ingredient's quantity, unit cost,
-  and extended cost, plus `precio`, `costo_receta`, and `price_cost_ratio`
-  (sale price divided by total recipe cost). The ratio is null when a product
-  has no recipe or a usable price/cost is unavailable.
-* Inventory endpoints accept `warehouse_id` and/or `item_id`; both movement
-  endpoints also accept `from_date` and `to_date`.
+  and extended cost, plus `precio`, `costo_receta`, `ganancia` (price minus
+  recipe cost), and `price_cost_ratio` (sale price divided by total recipe
+  cost). Gain is null when the selling price or a complete recipe cost is
+  unavailable; the ratio is null without a usable price and positive cost.
+* Inventory endpoints accept `warehouse_id` and/or exact `item_id` filters.
+  Stock and movement endpoints also accept `search` to match ingredient IDs
+  or names; movement endpoints accept `from_date` and `to_date`.
 * The physical inventory page lets you select a warehouse and inventory date.
   Its Excel download groups ingredients alphabetically by group name, shows
   each group ID and name, and includes an empty `EXISTENCIA` column for manual
