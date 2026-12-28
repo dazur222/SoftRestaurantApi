@@ -6,6 +6,7 @@ from ..models import (
     IngredientPresentationRow,
     IngredientRow,
     InventoryMovementRow,
+    InventoryStockIngredientRow,
     InventoryStockRow,
     ItemListResult,
     PageResult,
@@ -122,6 +123,99 @@ class InventoryRepository(BaseRepository):
         limit: int,
         offset: int,
     ) -> PageResult[InventoryStockRow]:
+        clauses, parameters = self._stock_filters(warehouse_id, item_id, search)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        count_rows = self.query(
+            f"SELECT COUNT_BIG(*) AS total FROM dbo.acumuladoinsumos a{where}",
+            tuple(parameters),
+        )
+        items = self.query(
+            f"""
+            SELECT a.idinsumo, i.descripcion AS ingredient_description,
+                   a.idalmacen, w.nombre AS warehouse_name, a.existencia
+            FROM dbo.acumuladoinsumos a
+            LEFT JOIN dbo.insumos i ON i.idinsumo = a.idinsumo
+            LEFT JOIN dbo.almacen w ON w.idalmacen = a.idalmacen
+            {where}
+            ORDER BY w.nombre, i.descripcion, a.idinsumo
+            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            """,
+            (*parameters, offset, limit),
+        )
+        return cast(
+            PageResult[InventoryStockRow],
+            self.page_result(items, int(count_rows[0]["total"]), limit, offset),
+        )
+
+    def list_inventory_stock_ingredients(
+        self,
+        warehouse_id: str | None,
+        search: str | None,
+        limit: int,
+        offset: int,
+    ) -> PageResult[InventoryStockIngredientRow]:
+        clauses, parameters = self._stock_filters(warehouse_id, None, search)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        count_rows = self.query(
+            f"""
+            SELECT COUNT_BIG(*) AS total
+            FROM (
+                SELECT a.idinsumo
+                FROM dbo.acumuladoinsumos a
+                {where}
+                GROUP BY a.idinsumo
+            ) stock_ingredients
+            """,
+            tuple(parameters),
+        )
+        items = self.query(
+            f"""
+            SELECT a.idinsumo, i.descripcion AS ingredient_description,
+                   SUM(COALESCE(a.existencia, 0)) AS existencia,
+                   COUNT(DISTINCT a.idalmacen) AS warehouse_count
+            FROM dbo.acumuladoinsumos a
+            LEFT JOIN dbo.insumos i ON i.idinsumo = a.idinsumo
+            {where}
+            GROUP BY a.idinsumo, i.descripcion
+            ORDER BY i.descripcion, a.idinsumo
+            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            """,
+            (*parameters, offset, limit),
+        )
+        return cast(
+            PageResult[InventoryStockIngredientRow],
+            self.page_result(items, int(count_rows[0]["total"]), limit, offset),
+        )
+
+    def list_inventory_stock_warehouses(
+        self, item_id: str, warehouse_id: str | None = None
+    ) -> ItemListResult[InventoryStockRow]:
+        clauses = ["a.idinsumo = ?"]
+        parameters: list[Any] = [item_id]
+        if warehouse_id is not None:
+            clauses.append("a.idalmacen = ?")
+            parameters.append(warehouse_id)
+        items = self.query(
+            f"""
+            SELECT a.idinsumo, i.descripcion AS ingredient_description,
+                   a.idalmacen, w.nombre AS warehouse_name, a.existencia
+            FROM dbo.acumuladoinsumos a
+            LEFT JOIN dbo.insumos i ON i.idinsumo = a.idinsumo
+            LEFT JOIN dbo.almacen w ON w.idalmacen = a.idalmacen
+            WHERE {" AND ".join(clauses)}
+            ORDER BY w.nombre, a.idalmacen
+            """,
+            tuple(parameters),
+        )
+        return cast(
+            ItemListResult[InventoryStockRow],
+            {"items": items, "count": len(items)},
+        )
+
+    @staticmethod
+    def _stock_filters(
+        warehouse_id: str | None, item_id: str | None, search: str | None
+    ) -> tuple[list[str], list[Any]]:
         clauses: list[str] = []
         parameters: list[Any] = []
         if warehouse_id is not None:
@@ -145,28 +239,7 @@ class InventoryRepository(BaseRepository):
             )
             pattern = f"%{search}%"
             parameters.extend((pattern, pattern))
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        count_rows = self.query(
-            f"SELECT COUNT_BIG(*) AS total FROM dbo.acumuladoinsumos a{where}",
-            tuple(parameters),
-        )
-        items = self.query(
-            f"""
-            SELECT a.idinsumo, i.descripcion AS ingredient_description,
-                   a.idalmacen, w.nombre AS warehouse_name, a.existencia
-            FROM dbo.acumuladoinsumos a
-            LEFT JOIN dbo.insumos i ON i.idinsumo = a.idinsumo
-            LEFT JOIN dbo.almacen w ON w.idalmacen = a.idalmacen
-            {where}
-            ORDER BY w.nombre, i.descripcion, a.idinsumo
-            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
-            """,
-            (*parameters, offset, limit),
-        )
-        return cast(
-            PageResult[InventoryStockRow],
-            self.page_result(items, int(count_rows[0]["total"]), limit, offset),
-        )
+        return clauses, parameters
 
     def list_stock_targets(
         self,

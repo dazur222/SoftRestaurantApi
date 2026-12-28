@@ -55,6 +55,8 @@ Interactive OpenAPI documentation is available at `/docs`.
 | `GET /api/v1/inventory/ingredients` | Public | All ingredient catalog entries, including items without stock. |
 | `GET /api/v1/inventory/presentations` | Public | Ingredient presentations, including linked ingredient name, unit, and yield. |
 | `GET /api/v1/inventory/stock` | Public | Current ingredient balances by warehouse and ingredient. |
+| `GET /api/v1/inventory/stock/ingredients` | Public | One aggregated stock row per ingredient across warehouses. |
+| `GET /api/v1/inventory/stock/ingredients/{item_id}/warehouses` | Public | Warehouse-level stock detail for one ingredient. |
 | `GET /api/v1/inventory/stock-targets` | Public | Configured minimum, ideal, and maximum stock levels. |
 | `GET /api/v1/inventory/movements` | Public | Dated inventory movements with sale, purchase, and concept references. |
 | `GET /api/v1/inventory/warehouse-movements` | Public | Warehouse movements, including ingredient presentation information. |
@@ -90,8 +92,8 @@ Interactive OpenAPI documentation is available at `/docs`.
   cost). Gain is null when the selling price or a complete recipe cost is
   unavailable; the ratio is null without a usable price and positive cost.
 * Inventory endpoints accept `warehouse_id` and/or exact `item_id` filters.
-  Stock and movement endpoints also accept `search` to match ingredient IDs
-  or names; movement endpoints accept `from_date` and `to_date`.
+  Stock summary and movement endpoints also accept `search` to match
+  ingredient IDs or names; movement endpoints accept `from_date` and `to_date`.
 * The physical inventory page lets you select a warehouse and inventory date.
   Its Excel download groups ingredients alphabetically by group name, shows
   each group ID and name, and includes an empty `EXISTENCIA` column for manual

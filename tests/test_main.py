@@ -46,6 +46,8 @@ def test_data_routes_are_public(monkeypatch) -> None:
         "/api/v1/reference/payment-methods",
         "/api/v1/inventory/warehouses",
         "/api/v1/inventory/stock",
+        "/api/v1/inventory/stock/ingredients",
+        "/api/v1/inventory/stock/ingredients/I01/warehouses",
         "/api/v1/inventory/stock-targets",
         "/api/v1/inventory/movements",
         "/api/v1/inventory/warehouse-movements",
@@ -532,6 +534,88 @@ def test_inventory_stock_search_matches_ingredient_code_or_name(monkeypatch) -> 
     assert calls[1][1] == ("3", "%coffee%", "%coffee%", 0, 100)
 
 
+def test_inventory_stock_ingredients_are_aggregated_across_warehouses(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        if "COUNT_BIG" in sql:
+            return [{"total": 3}]
+        return [
+            {
+                "idinsumo": "I01",
+                "ingredient_description": "Coffee",
+                "existencia": Decimal("12.5"),
+                "warehouse_count": 2,
+            }
+        ]
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/inventory/stock/ingredients",
+        params={"warehouse_id": "3", "search": "coffee", "limit": 1, "offset": 1},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["total"] == 3
+    assert result["items"] == [
+        {
+            "idinsumo": "I01",
+            "ingredient_description": "Coffee",
+            "existencia": "12.5",
+            "warehouse_count": 2,
+        }
+    ]
+    assert "GROUP BY a.idinsumo" in calls[0][0]
+    assert "SUM(COALESCE(a.existencia, 0)) AS existencia" in calls[1][0]
+    assert "COUNT(DISTINCT a.idalmacen) AS warehouse_count" in calls[1][0]
+    assert "GROUP BY a.idinsumo, i.descripcion" in calls[1][0]
+    assert calls[0][1] == ("3", "%coffee%", "%coffee%")
+    assert calls[1][1] == ("3", "%coffee%", "%coffee%", 1, 1)
+
+
+def test_inventory_stock_detail_lists_each_warehouse_for_an_ingredient(
+    monkeypatch,
+) -> None:
+    calls = []
+    warehouse_rows = [
+        {
+            "idinsumo": "I01",
+            "ingredient_description": "Coffee",
+            "idalmacen": "1",
+            "warehouse_name": "Principal",
+            "existencia": Decimal("8"),
+        },
+        {
+            "idinsumo": "I01",
+            "ingredient_description": "Coffee",
+            "idalmacen": "2",
+            "warehouse_name": "Barra",
+            "existencia": Decimal("4.5"),
+        },
+    ]
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append((sql, parameters))
+        return warehouse_rows
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get("/api/v1/inventory/stock/ingredients/I01/warehouses")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["count"] == 2
+    assert [row["warehouse_name"] for row in result["items"]] == [
+        "Principal",
+        "Barra",
+    ]
+    assert [row["existencia"] for row in result["items"]] == ["8", "4.5"]
+    assert "WHERE a.idinsumo = ?" in calls[0][0]
+    assert "ORDER BY w.nombre, a.idalmacen" in calls[0][0]
+    assert calls[0][1] == ("I01",)
+
+
 def test_inventory_movements_search_matches_ingredient_code_or_name(monkeypatch) -> None:
     calls = []
 
@@ -815,8 +899,8 @@ def test_dashboard_and_static_assets_are_available() -> None:
     assert dashboard.headers["cache-control"] == "no-store"
     assert "Resumen" in dashboard.text
     assert 'id="sales-chart"' in dashboard.text
-    assert "/static/dashboard.css?v=11" in dashboard.text
-    assert "/static/dashboard.js?v=10" in dashboard.text
+    assert "/static/dashboard.css?v=12" in dashboard.text
+    assert "/static/dashboard.js?v=11" in dashboard.text
     assert 'class="overview-hero"' in dashboard.text
     assert 'class="overview-content-grid"' in dashboard.text
     assert stylesheet.status_code == 200
@@ -830,6 +914,7 @@ def test_dashboard_and_static_assets_are_available() -> None:
     assert script.status_code == 200
     assert "/api/v1/sales/summary" in script.text
     assert "/api/v1/sales/products" in script.text
+    assert "/api/v1/inventory/stock/ingredients" in script.text
     assert 'id="top-products-period"' in dashboard.text
     assert 'id="top-products-order"' in dashboard.text
     assert "Por unidad" in dashboard.text

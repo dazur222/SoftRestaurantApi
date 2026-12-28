@@ -79,6 +79,36 @@ def list_inventory_stock(
 
 
 @router.get(
+    "/api/v1/inventory/stock/ingredients",
+    tags=["inventory"],
+    summary="List ingredient stock totals across warehouses",
+)
+def list_inventory_stock_ingredients(
+    warehouse_id: str | None = None,
+    search: str | None = Query(default=None, min_length=1, max_length=100),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    """Return one stock total per ingredient, with its number of warehouses."""
+    return repository.list_inventory_stock_ingredients(
+        warehouse_id, search, limit, offset
+    )
+
+
+@router.get(
+    "/api/v1/inventory/stock/ingredients/{item_id}/warehouses",
+    tags=["inventory"],
+    summary="List an ingredient's stock by warehouse",
+)
+def list_inventory_stock_warehouses(
+    item_id: str,
+    warehouse_id: str | None = None,
+) -> dict[str, Any]:
+    """Return warehouse-level stock rows for one ingredient."""
+    return repository.list_inventory_stock_warehouses(item_id, warehouse_id)
+
+
+@router.get(
     "/api/v1/inventory/stock-targets",
     tags=["inventory"],
     summary="Get configured stock targets",

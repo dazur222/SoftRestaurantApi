@@ -188,6 +188,13 @@ class InventoryStockRow(TypedDict, total=False):
     existencia: RowValue
 
 
+class InventoryStockIngredientRow(TypedDict, total=False):
+    idinsumo: RowValue
+    ingredient_description: RowValue
+    existencia: RowValue
+    warehouse_count: int
+
+
 class StockTargetRow(TypedDict, total=False):
     idinsumo: RowValue
     ingredient_description: RowValue

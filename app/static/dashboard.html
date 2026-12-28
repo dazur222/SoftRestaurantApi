@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#30221b">
   <title>Le Cougar Café · Panel de control</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=11">
+  <link rel="stylesheet" href="/static/dashboard.css?v=12">
 </head>
 <body>
   <div class="app-shell">
@@ -103,7 +103,7 @@
         </section>
 
         <section class="view" id="view-inventory">
-          <div class="page-heading"><div><p class="eyebrow">CONTROL DE EXISTENCIAS</p><h1>Inventario</h1><p class="subtitle">Consulta existencias, ingredientes y movimientos por almacén.</p></div><button class="button button-outline" data-export="inventory">↓ Descargar CSV</button></div>
+          <div class="page-heading"><div><p class="eyebrow">CONTROL DE EXISTENCIAS</p><h1>Inventario</h1><p class="subtitle">Consulta existencias consolidadas, catálogo de insumos y movimientos por almacén.</p></div><button class="button button-outline" data-export="inventory">↓ Descargar CSV</button></div>
           <div class="subnav" role="tablist" aria-label="Secciones de inventario">
             <button class="subnav-item active" data-inventory-tab="stock">Existencias</button><button class="subnav-item" data-inventory-tab="movements">Movimientos</button><button class="subnav-item" data-inventory-tab="ingredients">Insumos</button>
           </div>
@@ -159,6 +159,6 @@
     </main>
   </div>
   <dialog id="detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">DETALLE</p><h2 id="detail-title">Detalle</h2></div><button class="icon-button" id="close-dialog" aria-label="Cerrar">×</button></div><div id="detail-content"></div></dialog>
-  <script src="/static/dashboard.js?v=10" defer></script>
+  <script src="/static/dashboard.js?v=11" defer></script>
 </body>
 </html>

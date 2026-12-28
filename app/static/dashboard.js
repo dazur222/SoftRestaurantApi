@@ -417,9 +417,79 @@ async function showSaleDetail(folio) {
   }
 }
 
+async function showInventoryStockDetail(item) {
+  const itemId = item.idinsumo;
+  const description = item.ingredient_description || itemId;
+  $("#detail-title").textContent = `Existencias por almacén · ${description}`;
+  $("#detail-content").textContent = "Cargando detalle...";
+  $("#detail-dialog").showModal();
+  try {
+    const detail = await api(
+      `/api/v1/inventory/stock/ingredients/${encodeURIComponent(itemId)}/warehouses`,
+      { warehouse_id: $("#warehouse-filter").value },
+    );
+    const items = detail.items || [];
+    const total = items.reduce((sum, row) => sum + (Number(row.existencia) || 0), 0);
+    const summary = document.createElement("div");
+    summary.className = "stock-detail-summary";
+    for (const [label, value, totalField] of [
+      ["Insumo", description, false],
+      ["Clave", itemId, false],
+      ["Existencia total", formatNumber(total), true],
+      ["Almacenes", formatNumber(detail.count), false],
+    ]) {
+      const field = document.createElement("article");
+      field.className = `stock-detail-field${totalField ? " total" : ""}`;
+      const fieldLabel = document.createElement("span");
+      fieldLabel.textContent = label;
+      const fieldValue = document.createElement("strong");
+      fieldValue.textContent = value == null || value === "" ? "—" : String(value);
+      field.append(fieldLabel, fieldValue);
+      summary.append(field);
+    }
+    $("#detail-content").replaceChildren(summary, inventoryWarehouseTable(items));
+  } catch (error) {
+    $("#detail-content").textContent = `No se pudo cargar el detalle por almacén: ${error.message}`;
+  }
+}
+
+function inventoryWarehouseTable(items) {
+  const wrap = document.createElement("div");
+  wrap.className = "table-wrap stock-detail-table";
+  const table = document.createElement("table");
+  const head = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  for (const label of ["ALMACÉN", "EXISTENCIA"]) {
+    const th = document.createElement("th");
+    th.textContent = label;
+    headerRow.append(th);
+  }
+  head.append(headerRow);
+  const body = document.createElement("tbody");
+  if (!items.length) {
+    const row = document.createElement("tr");
+    const empty = cell("No hay existencias registradas en almacenes.", "empty-row");
+    empty.colSpan = 2;
+    row.append(empty);
+    body.append(row);
+  } else {
+    for (const item of items) {
+      const row = document.createElement("tr");
+      row.append(
+        cell(item.warehouse_name || item.idalmacen),
+        cell(formatNumber(item.existencia), "amount"),
+      );
+      body.append(row);
+    }
+  }
+  table.append(head, body);
+  wrap.append(table);
+  return wrap;
+}
+
 function inventoryEndpoint() {
   return {
-    stock: "/api/v1/inventory/stock",
+    stock: "/api/v1/inventory/stock/ingredients",
     movements: "/api/v1/inventory/movements",
     ingredients: "/api/v1/inventory/ingredients",
   }[inventoryTab];
@@ -443,8 +513,22 @@ async function loadInventory() {
         columns: [
           { label: "INSUMO", value: (row) => row.ingredient_description || row.idinsumo, className: "cell-primary" },
           { label: "CLAVE", key: "idinsumo" },
-          { label: "ALMACÉN", value: (row) => row.warehouse_name || row.idalmacen },
           { label: "EXISTENCIA", value: (row) => formatNumber(row.existencia), className: "amount" },
+          { label: "ALMACENES", render: (row) => {
+            const count = Number(row.warehouse_count) || 0;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "table-action stock-detail-action";
+            button.textContent = `Ver ${formatNumber(count)} ${count === 1 ? "almacén" : "almacenes"}`;
+            button.setAttribute(
+              "aria-label",
+              `Ver existencias de ${row.ingredient_description || row.idinsumo} por almacén`,
+            );
+            button.addEventListener("click", () => showInventoryStockDetail(row));
+            const td = document.createElement("td");
+            td.append(button);
+            return td;
+          } },
         ],
       },
       movements: {
@@ -472,7 +556,8 @@ async function loadInventory() {
       },
     }[inventoryTab];
     $("#inventory-table-title").textContent = config.title;
-    $("#inventory-count").textContent = `${formatNumber(result.total)} registros`;
+    const countLabel = inventoryTab === "stock" ? "insumos" : "registros";
+    $("#inventory-count").textContent = `${formatNumber(result.total)} ${countLabel}`;
     renderTable("inventory-head", "inventory-body", config.columns, dataState.inventory);
     renderPagination("inventory-pagination", result.total, offset, "inventory", loadInventory);
   } catch (error) {
