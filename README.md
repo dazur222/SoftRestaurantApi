@@ -47,7 +47,7 @@ Interactive OpenAPI documentation is available at `/docs`.
 | `GET /api/v1/sales/summary` | Public | Daily total, active, paid, and cancelled check counts and non-cancelled totals. |
 | `GET /api/v1/sales/{folio}` | Public | One check with product lines and payment-method amounts. |
 | `GET /api/v1/catalog/groups` | Public | Product groups and product counts. |
-| `GET /api/v1/catalog/products` | Public | Search products by text, group, and sales channel. |
+| `GET /api/v1/catalog/products` | Public | Search products by text, group, and sales channel; suspended products are excluded by default. |
 | `GET /api/v1/reference/payment-methods` | Public | Visible payment-method names and safe behavior flags. |
 | `GET /api/v1/inventory/warehouses` | Public | Warehouse identifiers, names, and types. |
 | `GET /api/v1/inventory/groups` | Public | All ingredient-group identifiers and descriptions. |
@@ -74,9 +74,13 @@ Interactive OpenAPI documentation is available at `/docs`.
   `paid`, and `cancelled`; they default to all statuses and dates.
 * The daily sales summary accepts the same date range and a `limit` from 1 to
   366 (default 90).
-* Product search accepts `search`, `group_id`, and `available_for`. Valid
-  channel values: `quick`, `delivery`, `dine_in`, `cedis`, `online_menu`,
-  `kiosk`.
+* Product search accepts `search`, `group_id`, `available_for`, and
+  `include_suspended` (defaults to `false`). Valid channel values: `quick`,
+  `delivery`, `dine_in`, `cedis`, `online_menu`, `kiosk`.
+  Results include `receta_detalle` with each ingredient's quantity, unit cost,
+  and extended cost, plus `precio`, `costo_receta`, and `price_cost_ratio`
+  (sale price divided by total recipe cost). The ratio is null when a product
+  has no recipe or a usable price/cost is unavailable.
 * Inventory endpoints accept `warehouse_id` and/or `item_id`; both movement
   endpoints also accept `from_date` and `to_date`.
 * The physical inventory page lets you select a warehouse and inventory date.

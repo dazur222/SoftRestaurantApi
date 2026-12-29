@@ -193,8 +193,87 @@ def test_product_filter_uses_fixed_channel_column(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert "ISNULL(p.usardomicilio, 0) = 1" in calls[0][0]
+    assert "dbo.ProductViewSRX suspended_product" in calls[0][0]
+    assert "suspended_product.IsBlockedInSr = 1" in calls[0][0]
+    assert "disabled_group.idgrupo = p.idgrupo" in calls[0][0]
+    assert "IN ('DESHABILITADOS', 'SUSPENDIDOS')" in calls[0][0]
     assert calls[0][1] == ("G1",)
     assert calls[1][1] == ("G1", 0, 100)
+
+
+def test_product_filter_can_include_suspended_products(monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch_rows(sql, parameters=()):
+        calls.append(sql)
+        return [{"total": 0}] if "COUNT_BIG" in sql else []
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get(
+        "/api/v1/catalog/products",
+        params={"include_suspended": "true"},
+    )
+
+    assert response.status_code == 200
+    assert all("dbo.ProductViewSRX suspended_product" not in sql for sql in calls)
+
+
+def test_catalog_products_include_recipe_and_price_cost_ratio(monkeypatch) -> None:
+    def fake_fetch_rows(sql, parameters=()):
+        if "COUNT_BIG(*) AS total" in sql:
+            return [{"total": 1}]
+        if "FROM dbo.productos p" in sql:
+            return [
+                {
+                    "idproducto": "P1",
+                    "descripcion": "Pasta",
+                    "product_price": "90.00",
+                }
+            ]
+        if "FROM dbo.costos c" in sql:
+            return [
+                {
+                    "idproducto": "P1",
+                    "ingredient_description": "Pasta",
+                    "cantidad": "2",
+                    "unidad": "KG",
+                    "ingredient_unit_cost": "10.00",
+                },
+                {
+                    "idproducto": "P1",
+                    "ingredient_description": "Salsa",
+                    "cantidad": "1",
+                    "unidad": "L",
+                    "ingredient_unit_cost": "5.00",
+                },
+            ]
+        raise AssertionError(f"Unexpected query: {sql}")
+
+    monkeypatch.setattr(db, "_fetch_rows", fake_fetch_rows)
+    response = client.get("/api/v1/catalog/products?include_suspended=true")
+
+    assert response.status_code == 200
+    product = response.json()["items"][0]
+    assert product["receta"] == "2 KG Pasta, 1 L Salsa"
+    assert product["receta_detalle"] == [
+        {
+            "insumo": "Pasta",
+            "cantidad": "2",
+            "unidad": "KG",
+            "costo_unitario": "10.00",
+            "costo_total": "20.00",
+        },
+        {
+            "insumo": "Salsa",
+            "cantidad": "1",
+            "unidad": "L",
+            "costo_unitario": "5.00",
+            "costo_total": "5.00",
+        },
+    ]
+    assert product["price_cost_ratio"] == "3.6"
+    assert product["precio"] == "90.00"
+    assert product["costo_receta"] == "25.00"
 
 
 def test_ingredients_endpoint_lists_catalog_without_requiring_stock(monkeypatch) -> None:
@@ -461,7 +540,6 @@ def test_physical_inventory_page_is_available() -> None:
     assert "__TODAY__" not in response.text
 
 
-<<<<<<< HEAD
 def test_incoming_posts_are_archived_and_listed(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("INCOMING_POSTS_DB", str(tmp_path / "incoming.sqlite3"))
     payload = {
@@ -541,7 +619,8 @@ def test_incoming_posts_page_is_available() -> None:
     assert response.status_code == 200
     assert "/api/v1/integrations/softrestaurant" in response.text
     assert "Mensajes recibidos" in response.text
-=======
+
+
 def test_dashboard_and_static_assets_are_available() -> None:
     dashboard = client.get("/dashboard")
     stylesheet = client.get("/static/dashboard.css")
@@ -549,13 +628,14 @@ def test_dashboard_and_static_assets_are_available() -> None:
 
     assert dashboard.status_code == 200
     assert dashboard.headers["content-type"].startswith("text/html")
+    assert dashboard.headers["cache-control"] == "no-store"
     assert "Resumen" in dashboard.text
     assert 'id="sales-chart"' in dashboard.text
+    assert "/static/dashboard.js?v=2" in dashboard.text
     assert stylesheet.status_code == 200
     assert "stats-grid" in stylesheet.text
     assert script.status_code == 200
     assert "/api/v1/sales/summary" in script.text
->>>>>>> afab0168220016798d38e501b7e55294b6f0ee1e
 
 
 def test_physical_inventory_pdf_downloads_standard_and_dev_variants(

@@ -8,6 +8,10 @@ let purchaseTab = "purchases";
 let currentView = "overview";
 let warehouses = [];
 let groups = [];
+function includeSuspendedProducts() {
+  return $("#product-suspended")?.value === "true";
+}
+
 const viewNames = {
   overview: "Resumen",
   sales: "Ventas",
@@ -488,6 +492,7 @@ async function loadCatalog() {
       search: $("#product-search").value.trim(),
       group_id: $("#product-group").value,
       available_for: $("#product-channel").value,
+      include_suspended: includeSuspendedProducts(),
       limit: PAGE_SIZE,
       offset,
     });
@@ -496,16 +501,110 @@ async function loadCatalog() {
     renderTable("catalog-head", "catalog-body", [
       { label: "CLAVE", key: "idproducto", className: "cell-primary" },
       { label: "PRODUCTO", key: "descripcion" },
-      { label: "NOMBRE CORTO", key: "nombrecorto" },
-      { label: "PLU", key: "plu" },
       { label: "GRUPO", value: (row) => row.group_description || row.idgrupo },
-      { label: "COMEDOR", value: (row) => row.usarcomedor ? "Sí" : "No" },
-      { label: "DOMICILIO", value: (row) => row.usardomicilio ? "Sí" : "No" },
+      {
+        label: "PRECIO/COSTO",
+        value: (row) => row.price_cost_ratio == null
+          ? "—"
+          : `${formatNumber(row.price_cost_ratio)}×`,
+      },
     ], dataState.catalog);
+    $$("#catalog-body tr").forEach((row, index) => {
+      const product = dataState.catalog[index];
+      if (!product) return;
+      row.classList.add("clickable-product-row");
+      row.tabIndex = 0;
+      row.setAttribute("aria-label", `Ver detalle de ${product.descripcion}`);
+      row.addEventListener("click", () => showProductDetail(product));
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          showProductDetail(product);
+        }
+      });
+    });
     renderPagination("catalog-pagination", result.total, offset, "catalog", loadCatalog);
   } catch (error) {
     setError(`No se pudo cargar el catálogo: ${error.message}`);
   }
+}
+
+function productMetric(label, value, tone = "", hint = "") {
+  const card = document.createElement("article");
+  card.className = `product-metric ${tone}`.trim();
+  const title = document.createElement("span");
+  title.textContent = label;
+  const amount = document.createElement("strong");
+  amount.textContent = value;
+  card.append(title, amount);
+  if (hint) {
+    const note = document.createElement("small");
+    note.textContent = hint;
+    card.append(note);
+  }
+  return card;
+}
+
+function showProductDetail(product) {
+  $("#detail-title").textContent = product.descripcion || `Producto ${product.idproducto}`;
+  const content = $("#detail-content");
+  content.replaceChildren();
+
+  const subtitle = document.createElement("p");
+  subtitle.className = "product-detail-subtitle";
+  subtitle.textContent = `Clave ${product.idproducto} · ${product.group_description || product.idgrupo || "Sin grupo"}`;
+  const ratio = product.price_cost_ratio == null ? NaN : Number(product.price_cost_ratio);
+  const ratioTone = !Number.isFinite(ratio) ? "neutral" : ratio >= 3 ? "good" : ratio >= 2 ? "warning" : "danger";
+  const metrics = document.createElement("div");
+  metrics.className = "product-metrics";
+  metrics.append(
+    productMetric("Precio de venta", product.precio == null ? "—" : formatMoney(product.precio)),
+    productMetric("Costo de receta", product.costo_receta == null ? "—" : formatMoney(product.costo_receta)),
+    productMetric(
+      "Precio / costo",
+      Number.isFinite(ratio) ? `${formatNumber(ratio)}×` : "—",
+      ratioTone,
+      "Precio de venta ÷ costo total de receta",
+    ),
+  );
+
+  const recipeHeading = document.createElement("h3");
+  recipeHeading.className = "product-recipe-title";
+  recipeHeading.textContent = "Insumos de la receta";
+  const ingredients = Array.isArray(product.receta_detalle) ? product.receta_detalle : [];
+  const contentParts = [subtitle, metrics, recipeHeading];
+  if (!ingredients.length) {
+    const empty = document.createElement("p");
+    empty.className = "product-recipe-empty";
+    empty.textContent = "Este producto no tiene receta registrada.";
+    contentParts.push(empty);
+  } else {
+    const list = document.createElement("ul");
+    list.className = "product-recipe-list";
+    const recipeCost = Number(product.costo_receta);
+    for (const ingredient of ingredients) {
+      const item = document.createElement("li");
+      item.className = "product-recipe-item";
+      const info = document.createElement("div");
+      info.className = "product-ingredient-info";
+      const name = document.createElement("strong");
+      name.textContent = ingredient.insumo || "Insumo";
+      const amount = document.createElement("small");
+      amount.textContent = `${[ingredient.cantidad, ingredient.unidad].filter(Boolean).join(" ")} · Costo unitario: ${ingredient.costo_unitario == null ? "—" : formatMoney(ingredient.costo_unitario)}`;
+      info.append(name, amount);
+
+      const lineCost = ingredient.costo_total == null ? NaN : Number(ingredient.costo_total);
+      const share = recipeCost > 0 && Number.isFinite(lineCost) ? lineCost / recipeCost : NaN;
+      const cost = document.createElement("span");
+      cost.className = `ingredient-cost ${!Number.isFinite(share) ? "neutral" : share >= 0.35 ? "high" : share >= 0.15 ? "medium" : "low"}`;
+      cost.textContent = Number.isFinite(lineCost) ? formatMoney(lineCost) : "—";
+      item.append(info, cost);
+      list.append(item);
+    }
+    contentParts.push(list);
+  }
+  content.append(...contentParts);
+  $("#detail-dialog").showModal();
 }
 
 function setView(name) {
@@ -576,6 +675,7 @@ async function exportRows(key) {
     search: $("#product-search").value.trim(),
     group_id: $("#product-group").value,
     available_for: $("#product-channel").value,
+    include_suspended: includeSuspendedProducts(),
   });
 }
 
@@ -594,7 +694,7 @@ async function downloadCsv(key) {
       setError("No hay registros con los filtros seleccionados para exportar.");
       return;
     }
-    const headers = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+    const headers = [...new Set(rows.flatMap((row) => Object.keys(row).filter((key) => key !== "receta_detalle")))];
     const content = [headers.map(escapeCsv).join(","), ...rows.map((row) => headers.map((header) => escapeCsv(row[header])).join(","))].join("\r\n");
     const blob = new Blob(["\ufeff", content], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");

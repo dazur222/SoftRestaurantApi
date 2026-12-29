@@ -33,7 +33,10 @@ app.mount(
 
 @app.get("/dashboard", include_in_schema=False)
 def dashboard() -> FileResponse:
-    return FileResponse(static_directory / "dashboard.html")
+    return FileResponse(
+        static_directory / "dashboard.html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 app.include_router(service.router)
 app.include_router(incoming_posts.router)

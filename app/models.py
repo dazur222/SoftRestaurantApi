@@ -100,6 +100,14 @@ class ProductGroupRow(TypedDict, total=False):
     product_count: RowValue
 
 
+class RecipeIngredientRow(TypedDict, total=False):
+    insumo: str
+    cantidad: RowValue
+    unidad: RowValue
+    costo_unitario: RowValue
+    costo_total: RowValue
+
+
 class ProductRow(TypedDict, total=False):
     idproducto: RowValue
     descripcion: RowValue
@@ -107,6 +115,11 @@ class ProductRow(TypedDict, total=False):
     plu: RowValue
     idgrupo: RowValue
     group_description: RowValue
+    receta: RowValue
+    receta_detalle: list[RecipeIngredientRow] | None
+    precio: RowValue
+    costo_receta: RowValue
+    price_cost_ratio: RowValue
     nofacturable: RowValue
     usarcomedor: RowValue
     usardomicilio: RowValue

@@ -121,6 +121,7 @@
             <div class="filter-field search-field"><label for="product-search">Nombre, clave o PLU</label><input id="product-search" type="search" placeholder="Buscar producto"></div>
             <div class="filter-field"><label for="product-group">Grupo</label><select id="product-group"><option value="">Todos los grupos</option></select></div>
             <div class="filter-field"><label for="product-channel">Canal</label><select id="product-channel"><option value="">Todos</option><option value="dine_in">Comedor</option><option value="delivery">Domicilio</option><option value="quick">Rápido</option><option value="cedis">CEDIS</option><option value="online_menu">Menú en línea</option><option value="kiosk">Kiosco</option></select></div>
+            <div class="filter-field"><label for="product-suspended">Productos suspendidos</label><select id="product-suspended"><option value="false">No mostrar</option><option value="true">Mostrar</option></select></div>
             <button class="button button-primary" id="product-search-button">Buscar</button>
           </div>
           <div class="panel table-panel"><div class="panel-heading"><div><h2>Catálogo</h2><p id="catalog-count">—</p></div></div><div class="table-wrap"><table><thead id="catalog-head"></thead><tbody id="catalog-body"></tbody></table></div><div class="pagination" id="catalog-pagination"></div></div>
@@ -145,6 +146,6 @@
     </main>
   </div>
   <dialog id="detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">DETALLE</p><h2 id="detail-title">Detalle</h2></div><button class="icon-button" id="close-dialog" aria-label="Cerrar">×</button></div><div id="detail-content"></div></dialog>
-  <script src="/static/dashboard.js" defer></script>
+  <script src="/static/dashboard.js?v=2" defer></script>
 </body>
 </html>

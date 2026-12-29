@@ -30,12 +30,13 @@ def list_products(
         "quick", "delivery", "dine_in", "cedis", "online_menu", "kiosk"
     ]
     | None = None,
+    include_suspended: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
-    """Search products by name, PLU, group, or enabled sales channel."""
+    """Search products by name, PLU, group, sales channel, or suspension status."""
     return repository.list_products(
-        search, group_id, available_for, limit, offset
+        search, group_id, available_for, include_suspended, limit, offset
     )
 
 
