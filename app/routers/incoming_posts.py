@@ -57,20 +57,22 @@ INCOMING_POSTS_PAGE = """<!doctype html>
       message.textContent = "Conectado en vivo; esperando mensajes.";
     };
     stream.onmessage = (event) => {
+      let incoming;
       try {
-        const incoming = JSON.parse(event.data);
-        const article = document.createElement("article");
-        const heading = document.createElement("h2");
-        heading.textContent = `Mensaje recibido · ${incoming.received_at}`;
-        const payload = document.createElement("pre");
-        payload.textContent = JSON.stringify(incoming.payload, null, 2);
-        article.append(heading, payload);
-        posts.prepend(article);
-        while (posts.children.length > 50) posts.lastElementChild.remove();
-        message.textContent = "Mensaje recibido en vivo.";
+        incoming = JSON.parse(event.data);
       } catch {
         message.textContent = "No fue posible mostrar un mensaje recibido.";
+        return;
       }
+      const article = document.createElement("article");
+      const heading = document.createElement("h2");
+      heading.textContent = `Mensaje recibido · ${incoming.received_at}`;
+      const payload = document.createElement("pre");
+      payload.textContent = JSON.stringify(incoming.payload, null, 2);
+      article.append(heading, payload);
+      posts.prepend(article);
+      while (posts.children.length > 50) posts.lastElementChild.remove();
+      message.textContent = "Mensaje recibido en vivo.";
     };
     stream.onerror = () => {
       message.textContent = "Conexión interrumpida; intentando reconectar…";
