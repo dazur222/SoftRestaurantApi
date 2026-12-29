@@ -39,9 +39,9 @@ Interactive OpenAPI documentation is available at `/docs`.
 | `GET /dashboard` | Public | Browser dashboard for sales, inventory, purchasing, catalog, and report downloads. |
 | `GET /static/{path}` | Public | Dashboard stylesheet and JavaScript assets. |
 | `GET /health` | Public | Liveness check. Does not connect to SQL Server. |
-| `POST /api/v1/integrations/softrestaurant` | Public | Accepts and archives a SoftRestaurant ERP sales post. |
-| `GET /api/v1/integrations/softrestaurant` | Public | Lists archived posts (50 by default; limit 1–100, offset 0+). |
-| `GET /integration/incoming` | Public | GUI showing the latest received posts; refreshes every 10 seconds. |
+| `POST /api/v1/integrations/softrestaurant` | Public | Accepts a SoftRestaurant ERP sales post and streams it to connected viewers. |
+| `GET /api/v1/integrations/softrestaurant/stream` | Public | Server-sent event stream for connected incoming-post viewers. |
+| `GET /integration/incoming` | Public | GUI showing posts live while connected; messages are not saved. |
 | `GET /api/v1/status` | Public | Runs `SELECT 1` to verify database connectivity. |
 | `GET /api/v1/sales` | Public | Paginated check headers; filter by date range, paid status, and cancellation status. |
 | `GET /api/v1/sales/summary` | Public | Daily total, active, paid, and cancelled check counts and non-cancelled totals. |
@@ -124,20 +124,20 @@ date ranges and pagination values return `422`.
 
 **Public access warning:** anyone who can reach the Caddy hostname can query
 these endpoints without credentials. The incoming-post endpoint also accepts
-unauthenticated writes, and the monitoring page exposes stored payloads. Use
-only on a network/hostname where this access is intended. Restrict inbound
-traffic at the firewall or network edge if the data should only be available
-to selected clients.
+unauthenticated writes, and the monitoring page displays incoming payloads to
+connected viewers. Use only on a network/hostname where this access is
+intended. Restrict inbound traffic at the firewall or network edge if the data
+should only be available to selected clients.
 
 The [SoftRestaurant ERP/PMS integration article](https://softrestaurant.zohodesk.com/portal/es/kb/articles/m%C3%B3dulo-de-integraci%C3%B3n-erp-y-psm)
 describes ERP sales posts as JSON with top-level `IdEmpresa` and `Ventas`
 fields. The receiver accepts valid UTF-8 JSON with
 `Content-Type: application/json` (or an `application/*+json` type), and limits
-the request body to 1 MiB. It archives the raw payload and returns `200 OK`
-with a generated post ID and UTC receive time; it does not validate or process
-the sale or return ERP-specific business results. Payloads are stored in a
-local SQLite archive at `data/incoming_posts.sqlite3` by default; set
-`INCOMING_POSTS_DB` to use another path.
+the request body to 1 MiB. It streams each valid payload to monitoring pages
+that are connected when it arrives and returns `200 OK` with the UTC receive
+time. Posts are not saved; viewers that are disconnected when a post arrives
+will not see it later. The receiver does not process the sale or return
+ERP-specific business results.
 
 This receiver covers the ERP sales POST flow only. The article describes PMS
 operations (`GetRoom`, `PMSEnvios`, and `PMSCancelacion`) as services called by

@@ -1,15 +1,20 @@
+import asyncio
 import json
+import queue
+import threading
+from datetime import datetime, timezone
 from http import HTTPStatus
 from json import JSONDecodeError
-from typing import Any, NoReturn
+from typing import Any, AsyncIterator, NoReturn
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse
-
-from ..repositories.incoming_posts import list_incoming_posts, save_incoming_post
+from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, StreamingResponse
 
 router = APIRouter()
 MAX_PAYLOAD_BYTES = 1_048_576
+MAX_PENDING_EVENTS = 100
+_SUBSCRIBERS: set[queue.Queue[str]] = set()
+_SUBSCRIBERS_LOCK = threading.Lock()
 
 INCOMING_POSTS_PAGE = """<!doctype html>
 <html lang="es">
@@ -37,9 +42,8 @@ INCOMING_POSTS_PAGE = """<!doctype html>
         <h1>Mensajes recibidos</h1>
         <p>Ventas JSON recibidas desde SoftRestaurant ERP.</p>
         <p>URL receptora: <code>POST /api/v1/integrations/softrestaurant</code></p>
-        <p>Los mensajes se archivan para consulta; esta página no procesa ventas.</p>
+        <p>Esta página muestra en vivo los mensajes recibidos; no se guardan.</p>
       </div>
-      <button id="refresh" type="button">Actualizar</button>
     </header>
     <p id="message" role="status" aria-live="polite"></p>
     <section id="posts" aria-live="polite"></section>
@@ -47,41 +51,30 @@ INCOMING_POSTS_PAGE = """<!doctype html>
   <script>
     const message = document.getElementById("message");
     const posts = document.getElementById("posts");
-    const refresh = document.getElementById("refresh");
+    const stream = new EventSource("/api/v1/integrations/softrestaurant/stream");
 
-    async function loadPosts() {
-      refresh.disabled = true;
-      message.textContent = "Cargando mensajes…";
+    stream.onopen = () => {
+      message.textContent = "Conectado en vivo; esperando mensajes.";
+    };
+    stream.onmessage = (event) => {
       try {
-        const response = await fetch("/api/v1/integrations/softrestaurant?limit=50");
-        if (!response.ok) throw new Error("No fue posible cargar los mensajes.");
-        const data = await response.json();
-        posts.replaceChildren();
-        for (const post of data.items) {
-          const article = document.createElement("article");
-          const heading = document.createElement("h2");
-          heading.textContent = `Mensaje #${post.id}`;
-          const meta = document.createElement("p");
-          meta.className = "meta";
-          meta.textContent = `${post.received_at} · ${post.content_type}`;
-          const payload = document.createElement("pre");
-          payload.textContent = JSON.stringify(post.payload, null, 2);
-          article.append(heading, meta, payload);
-          posts.append(article);
-        }
-        message.textContent = data.total
-          ? `${data.total} mensaje(s) recibido(s). Se muestran los más recientes.`
-          : "Todavía no se han recibido mensajes.";
-      } catch (error) {
-        message.textContent = error.message;
-      } finally {
-        refresh.disabled = false;
+        const incoming = JSON.parse(event.data);
+        const article = document.createElement("article");
+        const heading = document.createElement("h2");
+        heading.textContent = `Mensaje recibido · ${incoming.received_at}`;
+        const payload = document.createElement("pre");
+        payload.textContent = JSON.stringify(incoming.payload, null, 2);
+        article.append(heading, payload);
+        posts.prepend(article);
+        while (posts.children.length > 50) posts.lastElementChild.remove();
+        message.textContent = "Mensaje recibido en vivo.";
+      } catch {
+        message.textContent = "No fue posible mostrar un mensaje recibido.";
       }
-    }
-
-    refresh.addEventListener("click", loadPosts);
-    loadPosts();
-    window.setInterval(loadPosts, 10000);
+    };
+    stream.onerror = () => {
+      message.textContent = "Conexión interrumpida; intentando reconectar…";
+    };
   </script>
 </body>
 </html>
@@ -90,6 +83,46 @@ INCOMING_POSTS_PAGE = """<!doctype html>
 
 def _reject_json_constant(value: str) -> NoReturn:
     raise ValueError(f"{value} is not valid JSON")
+
+
+def _broadcast_incoming_post(payload: Any, received_at: str) -> None:
+    event = json.dumps(
+        {"received_at": received_at, "payload": payload},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    with _SUBSCRIBERS_LOCK:
+        subscribers = tuple(_SUBSCRIBERS)
+    for subscriber in subscribers:
+        try:
+            subscriber.put_nowait(event)
+        except queue.Full:
+            try:
+                subscriber.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                subscriber.put_nowait(event)
+            except queue.Full:
+                pass
+
+
+async def _incoming_post_events(request: Request) -> AsyncIterator[str]:
+    subscriber: queue.Queue[str] = queue.Queue(maxsize=MAX_PENDING_EVENTS)
+    with _SUBSCRIBERS_LOCK:
+        _SUBSCRIBERS.add(subscriber)
+    try:
+        yield ": connected\n\n"
+        while not await request.is_disconnected():
+            try:
+                event = await asyncio.to_thread(subscriber.get, True, 15)
+            except queue.Empty:
+                yield ": keep-alive\n\n"
+            else:
+                yield f"data: {event}\n\n"
+    finally:
+        with _SUBSCRIBERS_LOCK:
+            _SUBSCRIBERS.discard(subscriber)
 
 
 @router.get(
@@ -104,9 +137,9 @@ def incoming_posts_page() -> HTMLResponse:
 @router.post(
     "/api/v1/integrations/softrestaurant",
     tags=["integrations"],
-    summary="Receive and archive a SoftRestaurant ERP sales post",
+    summary="Receive and stream a SoftRestaurant ERP sales post",
 )
-async def receive_softrestaurant_post(request: Request) -> dict[str, int | str]:
+async def receive_softrestaurant_post(request: Request) -> dict[str, str]:
     content_type = (
         request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     )
@@ -147,24 +180,26 @@ async def receive_softrestaurant_post(request: Request) -> dict[str, int | str]:
 
     try:
         raw_payload = body.decode("utf-8")
-        json.loads(raw_payload, parse_constant=_reject_json_constant)
+        payload = json.loads(raw_payload, parse_constant=_reject_json_constant)
     except (UnicodeDecodeError, JSONDecodeError, RecursionError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Request body must contain valid UTF-8 JSON",
         ) from exc
 
-    saved_post = save_incoming_post(raw_payload, content_type)
-    return {**saved_post, "status": "received"}
+    received_at = datetime.now(timezone.utc).isoformat()
+    _broadcast_incoming_post(payload, received_at)
+    return {"received_at": received_at, "status": "received"}
 
 
 @router.get(
-    "/api/v1/integrations/softrestaurant",
+    "/api/v1/integrations/softrestaurant/stream",
     tags=["integrations"],
-    summary="List received SoftRestaurant posts",
+    summary="Stream incoming SoftRestaurant ERP sales posts",
 )
-def get_softrestaurant_posts(
-    limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
-) -> dict[str, Any]:
-    return list_incoming_posts(limit, offset)
+async def stream_softrestaurant_posts(request: Request) -> StreamingResponse:
+    return StreamingResponse(
+        _incoming_post_events(request),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

@@ -1,3 +1,5 @@
+import asyncio
+import json
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
@@ -8,6 +10,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app import database as db, main
+from app.routers import incoming_posts
 
 
 client = TestClient(main.app)
@@ -808,7 +811,7 @@ def test_physical_inventory_page_is_available() -> None:
     assert "__TODAY__" not in response.text
 
 
-def test_incoming_posts_are_archived_and_listed(monkeypatch, tmp_path) -> None:
+def test_incoming_posts_are_streamed_without_persistence(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("INCOMING_POSTS_DB", str(tmp_path / "incoming.sqlite3"))
     payload = {
         "IdEmpresa": "SR10.002MX12345",
@@ -822,26 +825,31 @@ def test_incoming_posts_are_archived_and_listed(monkeypatch, tmp_path) -> None:
         ],
     }
 
-    response = client.post(
-        "/api/v1/integrations/softrestaurant",
-        json=payload,
-    )
+    class ConnectedRequest:
+        async def is_disconnected(self) -> bool:
+            return False
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "received"
-    assert response.json()["id"] == 1
-    assert response.json()["received_at"].endswith("+00:00")
-    listed = client.get("/api/v1/integrations/softrestaurant")
-    assert listed.status_code == 200
-    assert listed.json()["items"] == [
-        {
-            "id": 1,
-            "received_at": response.json()["received_at"],
-            "content_type": "application/json",
-            "payload": payload,
-        }
-    ]
-    assert listed.json()["total"] == 1
+    async def verify_stream() -> None:
+        events = incoming_posts._incoming_post_events(ConnectedRequest())
+        assert await anext(events) == ": connected\n\n"
+        try:
+            response = client.post(
+                "/api/v1/integrations/softrestaurant",
+                json=payload,
+            )
+            assert response.status_code == 200
+            assert response.json()["status"] == "received"
+            assert response.json()["received_at"].endswith("+00:00")
+            event = await anext(events)
+            assert event.startswith("data: ")
+            streamed = json.loads(event.removeprefix("data: ").strip())
+            assert streamed["payload"] == payload
+            assert streamed["received_at"] == response.json()["received_at"]
+        finally:
+            await events.aclose()
+
+    asyncio.run(verify_stream())
+    assert not (tmp_path / "incoming.sqlite3").exists()
 
 
 @pytest.mark.parametrize(
@@ -853,14 +861,10 @@ def test_incoming_posts_are_archived_and_listed(monkeypatch, tmp_path) -> None:
     ],
 )
 def test_incoming_posts_reject_invalid_content(
-    monkeypatch,
-    tmp_path,
     content_type,
     body,
     expected_status,
 ) -> None:
-    monkeypatch.setenv("INCOMING_POSTS_DB", str(tmp_path / "incoming.sqlite3"))
-
     response = client.post(
         "/api/v1/integrations/softrestaurant",
         content=body,
@@ -868,7 +872,6 @@ def test_incoming_posts_reject_invalid_content(
     )
 
     assert response.status_code == expected_status
-    assert client.get("/api/v1/integrations/softrestaurant").json()["total"] == 0
 
 
 def test_incoming_post_rejects_body_over_one_megabyte() -> None:
@@ -886,6 +889,7 @@ def test_incoming_posts_page_is_available() -> None:
 
     assert response.status_code == 200
     assert "/api/v1/integrations/softrestaurant" in response.text
+    assert "/api/v1/integrations/softrestaurant/stream" in response.text
     assert "Mensajes recibidos" in response.text
 
 
